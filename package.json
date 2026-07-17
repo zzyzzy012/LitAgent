@@ -1,0 +1,13 @@
+{
+  "name": "litagent",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "pnpm --parallel --filter @litagent/web --filter @litagent/api dev",
+    "dev:web": "pnpm --filter @litagent/web dev",
+    "dev:api": "pnpm --filter @litagent/api dev",
+    "build": "pnpm --filter @litagent/web build",
+    "lint": "pnpm --filter @litagent/web lint"
+  },
+  "packageManager": "pnpm@11.7.0"
+}

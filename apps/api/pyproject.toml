@@ -1,0 +1,24 @@
+[project]
+name = "litagent-api"
+version = "0.1.0"
+description = "FastAPI backend for LitAgent."
+requires-python = ">=3.12"
+dependencies = [
+  "alembic>=1.14.0",
+  "fastapi>=0.115.6",
+  "langchain>=0.3.13",
+  "litellm>=1.55.0",
+  "pgvector>=0.3.6",
+  "psycopg[binary]>=3.2.3",
+  "pydantic>=2.10.4",
+  "pydantic-settings>=2.7.0",
+  "python-multipart>=0.0.20",
+  "sqlalchemy>=2.0.36",
+  "uvicorn[standard]>=0.34.0"
+]
+
+[dependency-groups]
+dev = []
+
+[tool.uv]
+package = false

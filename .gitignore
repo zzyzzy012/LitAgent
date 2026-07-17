@@ -1,0 +1,53 @@
+# Dependencies
+node_modules/
+
+# Next.js
+.next/
+out/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.venv/
+venv/
+
+# uv
+.python-version
+
+# Environment variables and secrets
+.env
+.env.local
+.env.*.local
+.env.production
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Coverage and build outputs
+coverage/
+dist/
+build/
+
+# Local storage generated files
+storage/uploads/*
+storage/extracted/*
+storage/exports/*
+!storage/uploads/.gitkeep
+!storage/extracted/.gitkeep
+!storage/exports/.gitkeep
+
+# Vercel
+.vercel/
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
