@@ -1,7 +1,24 @@
 "use client";
 
 import { ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
-import { FileText, RefreshCw, Upload } from "lucide-react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  FileText,
+  FolderOpen,
+  RefreshCw,
+  ShieldCheck,
+  Upload,
+} from "lucide-react";
+import { AnimatedList } from "@/components/magicui/AnimatedList";
+import { BentoCard, BentoGrid } from "@/components/magicui/BentoGrid";
+import { BlurFade } from "@/components/magicui/BlurFade";
+import { NumberTicker } from "@/components/magicui/NumberTicker";
+import { ProgressiveBlur } from "@/components/magicui/ProgressiveBlur";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { Card, CardContent, CardHeader } from "@/components/ui/Card";
+import { Separator } from "@/components/ui/Separator";
 import { listPapers, uploadPapers } from "../services/paperService";
 import type { Paper, PaperUploadFailure } from "../types/paper";
 
@@ -57,8 +74,8 @@ export function PaperUploadPanel() {
       setFailures(result.failures);
       setMessage(
         result.failures.length > 0
-          ? `已上传 ${result.papers.length} 个文件，${result.failures.length} 个文件失败`
-          : `已上传 ${result.papers.length} 个文件`,
+          ? `完成 ${result.papers.length} 个，失败 ${result.failures.length} 个`
+          : `已归档 ${result.papers.length} 个文件`,
       );
     } catch (uploadError) {
       setError(uploadError instanceof Error ? uploadError.message : "资料上传失败");
@@ -69,120 +86,187 @@ export function PaperUploadPanel() {
   }
 
   return (
-    <section className="flex flex-col gap-8 text-black">
-      <div className="grid gap-8 border-b border-black pb-8 lg:grid-cols-[1fr_auto] lg:items-end">
-        <div className="flex flex-col gap-4">
+    <div className="grid gap-5">
+      <BlurFade>
+        <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <p className="text-xs uppercase tracking-[0.28em] text-neutral-500">Library</p>
-            <h1 className="mt-2 text-3xl font-semibold tracking-normal text-black">資料庫</h1>
-          </div>
-          <p className="max-w-2xl text-sm leading-7 text-neutral-600">
-            批量上传论文、课程资料、表格和笔记。这里只保存原始文件与元信息，解析、检索和引用追踪会在后续流程中进行。
-          </p>
-          <p className="text-xs uppercase tracking-[0.18em] text-neutral-500">
-            PDF / Word / TXT / Markdown / CSV / Excel · 50 MB each
-          </p>
-        </div>
-
-        <div className="flex gap-2">
-          <input
-            accept={acceptValue}
-            className="hidden"
-            multiple
-            onChange={handleFileChange}
-            ref={fileInputRef}
-            type="file"
-          />
-          <button
-            className="inline-flex h-10 items-center gap-2 rounded-none bg-black px-4 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
-            disabled={isUploading}
-            onClick={() => fileInputRef.current?.click()}
-            type="button"
-          >
-            <Upload aria-hidden="true" className="h-4 w-4" />
-            {isUploading ? "上传中" : "批量上传"}
-          </button>
-          <button
-            className="inline-flex h-10 items-center gap-2 rounded-none border border-black bg-white px-3 text-sm font-medium text-black disabled:cursor-not-allowed disabled:opacity-50"
-            disabled={isLoading || isUploading}
-            onClick={() => void refreshPapers()}
-            type="button"
-          >
-            <RefreshCw aria-hidden="true" className="h-4 w-4" />
-            刷新
-          </button>
-        </div>
-      </div>
-
-      {message ? (
-        <p className="border border-black bg-white px-4 py-3 text-sm text-black">
-          {message}
-        </p>
-      ) : null}
-
-      {error ? (
-        <p className="border border-black bg-white px-4 py-3 text-sm text-black">
-          {error}
-        </p>
-      ) : null}
-
-      {failures.length > 0 ? (
-        <div className="border border-black bg-white">
-          {failures.map((failure) => (
-            <div className="border-b border-neutral-200 px-4 py-3 last:border-b-0" key={failure.filename}>
-              <p className="text-sm font-medium text-black">{failure.filename}</p>
-              <p className="mt-1 text-xs text-neutral-600">
-                {failure.code} · {failure.message}
-              </p>
-            </div>
-          ))}
-        </div>
-      ) : null}
-
-      <div className="flex flex-col gap-0 border-t border-black">
-        {isLoading ? (
-          <p className="border-b border-black py-5 text-sm text-neutral-600">正在加载资料列表...</p>
-        ) : null}
-
-        {!isLoading && papers.length === 0 ? (
-          <div className="border-b border-black bg-white px-1 py-16">
-            <p className="text-sm font-medium text-black">还没有上传资料</p>
-            <p className="mt-2 max-w-xl text-sm leading-6 text-neutral-600">
-              先选择一组 PDF 或常见资料文件。上传成功后，这里会显示文件名、类型、大小和来源标识。
+            <Badge variant="muted">Papers</Badge>
+            <h1 className="mt-4 text-3xl font-semibold tracking-normal text-foreground sm:text-5xl">
+              资料库
+            </h1>
+            <p className="mt-3 max-w-2xl text-sm leading-7 text-muted-foreground">
+              把论文、课程资料和研究笔记先整理成可追踪的来源根记录。
             </p>
           </div>
-        ) : null}
+          <Button disabled={isLoading || isUploading} onClick={() => void refreshPapers()} variant="outline">
+            <RefreshCw aria-hidden="true" className="h-4 w-4" />
+            刷新
+          </Button>
+        </section>
+      </BlurFade>
 
-        {papers.map((paper) => (
-          <article
-            className="grid gap-4 border-b border-black bg-white py-5 sm:grid-cols-[1fr_auto]"
-            key={paper.id}
-          >
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <FileText aria-hidden="true" className="h-4 w-4 flex-none text-black" />
-                <h2 className="truncate text-sm font-semibold text-black">
-                  {paper.originalFilename}
-                </h2>
+      <BentoGrid>
+        <BentoCard className="lg:col-span-2">
+          <FolderOpen aria-hidden="true" className="h-5 w-5 text-primary" />
+          <p className="mt-8 text-4xl font-semibold text-foreground">
+            <NumberTicker value={papers.length} />
+          </p>
+          <p className="mt-2 text-sm text-muted-foreground">已归档资料</p>
+        </BentoCard>
+
+        <BentoCard className="lg:col-span-2">
+          <Upload aria-hidden="true" className="h-5 w-5 text-primary" />
+          <p className="mt-8 text-lg font-semibold text-foreground">批量上传</p>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">
+            支持 PDF、Word、TXT、Markdown、CSV 和 Excel。
+          </p>
+        </BentoCard>
+
+        <BentoCard className="lg:col-span-2">
+          <ShieldCheck aria-hidden="true" className="h-5 w-5 text-primary" />
+          <p className="mt-8 text-lg font-semibold text-foreground">本地保存</p>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">
+            未解析前，不把资料当作引用证据。
+          </p>
+        </BentoCard>
+      </BentoGrid>
+
+      <div className="grid gap-5 lg:grid-cols-[360px_1fr]">
+        <Card className="h-fit overflow-hidden">
+          <CardHeader>
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Import</p>
+                <h2 className="mt-2 text-xl font-semibold text-foreground">导入资料</h2>
               </div>
-              <p className="mt-2 text-xs uppercase tracking-[0.16em] text-neutral-500">
-                {paper.fileExtension.toUpperCase()} · {formatBytes(paper.sizeBytes)} ·{" "}
-                {paper.mimeType}
-              </p>
-              <p className="mt-1 truncate text-xs text-neutral-500">
-                来源标识：{paper.storageKey}
-              </p>
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary text-primary-foreground">
+                <Upload aria-hidden="true" className="h-5 w-5" />
+              </div>
             </div>
-            <div className="flex flex-col gap-1 text-left text-xs text-neutral-500 sm:text-right">
-              <span className="font-medium uppercase tracking-[0.16em] text-black">
-                {paper.uploadStatus}
-              </span>
-              <span>{formatDate(paper.createdAt)}</span>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <input
+              accept={acceptValue}
+              className="hidden"
+              multiple
+              onChange={handleFileChange}
+              ref={fileInputRef}
+              type="file"
+            />
+            <button
+              className="group relative flex min-h-[210px] w-full flex-col items-center justify-center overflow-hidden rounded-xl border border-dashed border-border bg-muted/55 p-6 text-center transition hover:bg-muted"
+              disabled={isUploading}
+              onClick={() => fileInputRef.current?.click()}
+              type="button"
+            >
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-card text-primary shadow-soft transition group-hover:-translate-y-0.5">
+                <Upload aria-hidden="true" className="h-5 w-5" />
+              </div>
+              <p className="mt-4 text-sm font-medium text-foreground">
+                {isUploading ? "正在上传..." : "选择或批量拖入文件"}
+              </p>
+              <p className="mt-2 max-w-[240px] text-xs leading-5 text-muted-foreground">
+                单个文件最大 50 MB。上传后只保存文件和元信息，不自动发送到外部模型。
+              </p>
+              <ProgressiveBlur className="from-muted" />
+            </button>
+
+            <Separator />
+
+            <div className="space-y-2 text-sm text-muted-foreground">
+              <p>支持格式：PDF、Word、TXT、MD、CSV、Excel</p>
+              <p>保存内容：文件名、类型、大小、哈希、相对来源标识</p>
             </div>
-          </article>
-        ))}
+          </CardContent>
+        </Card>
+
+        <Card className="min-h-[560px]">
+          <CardHeader className="flex-row items-center justify-between">
+            <div>
+              <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Archive</p>
+              <h2 className="mt-2 text-xl font-semibold text-foreground">最近资料</h2>
+            </div>
+            <Badge variant="outline">{papers.length} files</Badge>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {message ? <StatusMessage icon="success" message={message} /> : null}
+            {error ? <StatusMessage icon="error" message={error} /> : null}
+            {failures.length > 0 ? <FailureList failures={failures} /> : null}
+
+            {isLoading ? (
+              <div className="rounded-xl bg-muted p-5 text-sm text-muted-foreground">正在加载资料列表...</div>
+            ) : null}
+
+            {!isLoading && papers.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-border bg-muted/50 p-10">
+                <FileText aria-hidden="true" className="h-8 w-8 text-primary" />
+                <p className="mt-4 text-sm font-medium text-foreground">还没有上传资料</p>
+                <p className="mt-2 max-w-xl text-sm leading-6 text-muted-foreground">
+                  上传后会在这里显示资料列表。后续解析会从这些来源根记录继续展开。
+                </p>
+              </div>
+            ) : null}
+
+            {papers.length > 0 ? (
+              <AnimatedList className="gap-3">
+                {papers.map((paper) => (
+                  <PaperRow key={paper.id} paper={paper} />
+                ))}
+              </AnimatedList>
+            ) : null}
+          </CardContent>
+        </Card>
       </div>
-    </section>
+    </div>
+  );
+}
+
+function PaperRow({ paper }: { paper: Paper }) {
+  return (
+    <article className="grid gap-4 rounded-xl border border-border bg-background/70 p-4 transition hover:bg-muted/40 sm:grid-cols-[1fr_auto]">
+      <div className="min-w-0">
+        <div className="flex items-center gap-2">
+          <FileText aria-hidden="true" className="h-4 w-4 flex-none text-primary" />
+          <h3 className="truncate text-sm font-semibold text-foreground">{paper.originalFilename}</h3>
+        </div>
+        <p className="mt-2 text-xs uppercase tracking-[0.14em] text-muted-foreground">
+          {paper.fileExtension.toUpperCase()} · {formatBytes(paper.sizeBytes)} · {paper.mimeType}
+        </p>
+        <p className="mt-1 truncate text-xs text-muted-foreground">来源标识：{paper.storageKey}</p>
+      </div>
+      <div className="flex flex-col gap-1 text-left text-xs text-muted-foreground sm:text-right">
+        <Badge className="w-fit sm:ml-auto" variant="muted">
+          {paper.uploadStatus}
+        </Badge>
+        <span>{formatDate(paper.createdAt)}</span>
+      </div>
+    </article>
+  );
+}
+
+function StatusMessage({ icon, message }: { icon: "success" | "error"; message: string }) {
+  const Icon = icon === "success" ? CheckCircle2 : AlertCircle;
+
+  return (
+    <div className="flex items-center gap-3 rounded-xl border border-border bg-muted/50 px-4 py-3 text-sm text-foreground">
+      <Icon aria-hidden="true" className="h-4 w-4 text-primary" />
+      {message}
+    </div>
+  );
+}
+
+function FailureList({ failures }: { failures: PaperUploadFailure[] }) {
+  return (
+    <div className="space-y-2 rounded-xl border border-border bg-muted/40 p-3">
+      {failures.map((failure) => (
+        <div className="rounded-lg bg-card px-3 py-2" key={failure.filename}>
+          <p className="text-sm font-medium text-foreground">{failure.filename}</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {failure.code} · {failure.message}
+          </p>
+        </div>
+      ))}
+    </div>
   );
 }
 
