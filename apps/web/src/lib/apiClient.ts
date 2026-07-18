@@ -3,7 +3,8 @@ export type HealthResponse = {
   service: string;
 };
 
-const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
+export const apiBaseUrl =
+  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
 
 export async function getHealthStatus(): Promise<HealthResponse> {
   const response = await fetch(`${apiBaseUrl}/api/health`, {

@@ -9,6 +9,18 @@ class Settings(BaseSettings):
     api_port: int = 8000
     cors_origins: list[str] = ["http://localhost:3000"]
     database_url: str = "postgresql+psycopg://litagent:litagent@localhost:5432/litagent"
+    upload_storage_dir: str = "../../storage/uploads"
+    max_upload_size_mb: int = 50
+    allowed_upload_extensions: list[str] = [
+        "pdf",
+        "doc",
+        "docx",
+        "txt",
+        "md",
+        "csv",
+        "xls",
+        "xlsx",
+    ]
     deepseek_api_key: str | None = None
     deepseek_base_url: str = "https://api.deepseek.com"
     deepseek_model: str = "deepseek-chat"
