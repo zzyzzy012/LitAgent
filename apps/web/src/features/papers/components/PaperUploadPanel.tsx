@@ -4,8 +4,11 @@ import { ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
+  FileSearch,
   FileText,
   FolderOpen,
+  ListTree,
+  PlayCircle,
   RefreshCw,
   ShieldCheck,
   Upload,
@@ -19,8 +22,8 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader } from "@/components/ui/Card";
 import { Separator } from "@/components/ui/Separator";
-import { listPapers, uploadPapers } from "../services/paperService";
-import type { Paper, PaperUploadFailure } from "../types/paper";
+import { getPaperParseResult, listPapers, parsePaper, uploadPapers } from "../services/paperService";
+import type { Paper, PaperParseResult, PaperUploadFailure } from "../types/paper";
 
 const acceptedExtensions = [".pdf", ".doc", ".docx", ".txt", ".md", ".csv", ".xls", ".xlsx"];
 
@@ -32,6 +35,8 @@ export function PaperUploadPanel() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [failures, setFailures] = useState<PaperUploadFailure[]>([]);
+  const [parsingPaperIds, setParsingPaperIds] = useState<Set<string>>(() => new Set());
+  const [parseResults, setParseResults] = useState<Record<string, PaperParseResult>>({});
 
   const acceptValue = useMemo(() => acceptedExtensions.join(","), []);
 
@@ -85,17 +90,60 @@ export function PaperUploadPanel() {
     }
   }
 
+  async function handleParsePaper(paper: Paper) {
+    setParsingPaperIds((currentIds) => new Set(currentIds).add(paper.id));
+    setError(null);
+    setMessage(null);
+
+    try {
+      const parseResponse = await parsePaper(paper.id);
+      setPapers((currentPapers) =>
+        currentPapers.map((currentPaper) =>
+          currentPaper.id === parseResponse.paper.id ? parseResponse.paper : currentPaper,
+        ),
+      );
+
+      const parseResult = await getPaperParseResult(paper.id);
+      setParseResults((currentResults) => ({
+        ...currentResults,
+        [paper.id]: parseResult,
+      }));
+      setMessage(`已完成解析：${parseResult.paper.sectionCount} 个章节，${parseResult.paper.chunkCount} 个片段`);
+    } catch (parseError) {
+      setError(parseError instanceof Error ? parseError.message : "资料解析失败");
+      await refreshPapers();
+    } finally {
+      setParsingPaperIds((currentIds) => {
+        const nextIds = new Set(currentIds);
+        nextIds.delete(paper.id);
+        return nextIds;
+      });
+    }
+  }
+
+  async function handleLoadParseResult(paper: Paper) {
+    setError(null);
+
+    try {
+      const parseResult = await getPaperParseResult(paper.id);
+      setParseResults((currentResults) => ({
+        ...currentResults,
+        [paper.id]: parseResult,
+      }));
+    } catch (parseError) {
+      setError(parseError instanceof Error ? parseError.message : "解析结果加载失败");
+    }
+  }
+
   return (
     <div className="grid gap-5">
       <BlurFade>
         <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <Badge variant="muted">Papers</Badge>
-            <h1 className="mt-4 text-3xl font-semibold tracking-normal text-foreground sm:text-5xl">
-              资料库
-            </h1>
+            <h1 className="mt-4 text-3xl font-semibold tracking-normal text-foreground sm:text-5xl">资料库</h1>
             <p className="mt-3 max-w-2xl text-sm leading-7 text-muted-foreground">
-              把论文、课程资料和研究笔记先整理成可追踪的来源根记录。
+              把论文、课程资料和研究笔记整理成可追踪的来源记录，并在上传后拆解为章节与片段。
             </p>
           </div>
           <Button disabled={isLoading || isUploading} onClick={() => void refreshPapers()} variant="outline">
@@ -115,18 +163,16 @@ export function PaperUploadPanel() {
         </BentoCard>
 
         <BentoCard className="lg:col-span-2">
-          <Upload aria-hidden="true" className="h-5 w-5 text-primary" />
-          <p className="mt-8 text-lg font-semibold text-foreground">批量上传</p>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">
-            支持 PDF、Word、TXT、Markdown、CSV 和 Excel。
-          </p>
+          <FileSearch aria-hidden="true" className="h-5 w-5 text-primary" />
+          <p className="mt-8 text-lg font-semibold text-foreground">PDF 拆解</p>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">保留页码、章节和 chunk 来源，暂不调用外部模型。</p>
         </BentoCard>
 
         <BentoCard className="lg:col-span-2">
           <ShieldCheck aria-hidden="true" className="h-5 w-5 text-primary" />
           <p className="mt-8 text-lg font-semibold text-foreground">本地保存</p>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">
-            未解析前，不把资料当作引用证据。
+            API 只返回相对来源标识，不暴露本地绝对路径。
           </p>
         </BentoCard>
       </BentoGrid>
@@ -175,7 +221,7 @@ export function PaperUploadPanel() {
 
             <div className="space-y-2 text-sm text-muted-foreground">
               <p>支持格式：PDF、Word、TXT、MD、CSV、Excel</p>
-              <p>保存内容：文件名、类型、大小、哈希、相对来源标识</p>
+              <p>解析能力：本阶段仅支持 PDF，并保留页码、章节、片段质量。</p>
             </div>
           </CardContent>
         </Card>
@@ -202,7 +248,7 @@ export function PaperUploadPanel() {
                 <FileText aria-hidden="true" className="h-8 w-8 text-primary" />
                 <p className="mt-4 text-sm font-medium text-foreground">还没有上传资料</p>
                 <p className="mt-2 max-w-xl text-sm leading-6 text-muted-foreground">
-                  上传后会在这里显示资料列表。后续解析会从这些来源根记录继续展开。
+                  上传后会在这里显示资料列表。PDF 可继续解析为可追踪的章节和 chunk。
                 </p>
               </div>
             ) : null}
@@ -210,7 +256,14 @@ export function PaperUploadPanel() {
             {papers.length > 0 ? (
               <AnimatedList className="gap-3">
                 {papers.map((paper) => (
-                  <PaperRow key={paper.id} paper={paper} />
+                  <PaperRow
+                    isParsing={parsingPaperIds.has(paper.id)}
+                    key={paper.id}
+                    onLoadParseResult={handleLoadParseResult}
+                    onParsePaper={handleParsePaper}
+                    paper={paper}
+                    parseResult={parseResults[paper.id]}
+                  />
                 ))}
               </AnimatedList>
             ) : null}
@@ -221,26 +274,112 @@ export function PaperUploadPanel() {
   );
 }
 
-function PaperRow({ paper }: { paper: Paper }) {
+type PaperRowProps = {
+  isParsing: boolean;
+  onLoadParseResult: (paper: Paper) => void;
+  onParsePaper: (paper: Paper) => void;
+  paper: Paper;
+  parseResult?: PaperParseResult;
+};
+
+function PaperRow({ isParsing, onLoadParseResult, onParsePaper, paper, parseResult }: PaperRowProps) {
+  const canParse = paper.fileExtension.toLowerCase() === "pdf";
+  const isParsed = paper.parseStatus === "parsed";
+
   return (
-    <article className="grid gap-4 rounded-xl border border-border bg-background/70 p-4 transition hover:bg-muted/40 sm:grid-cols-[1fr_auto]">
-      <div className="min-w-0">
-        <div className="flex items-center gap-2">
-          <FileText aria-hidden="true" className="h-4 w-4 flex-none text-primary" />
-          <h3 className="truncate text-sm font-semibold text-foreground">{paper.originalFilename}</h3>
+    <article className="rounded-xl border border-border bg-background/70 p-4 transition hover:bg-muted/40">
+      <div className="grid gap-4 sm:grid-cols-[1fr_auto]">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <FileText aria-hidden="true" className="h-4 w-4 flex-none text-primary" />
+            <h3 className="truncate text-sm font-semibold text-foreground">{paper.originalFilename}</h3>
+          </div>
+          <p className="mt-2 text-xs uppercase tracking-[0.14em] text-muted-foreground">
+            {paper.fileExtension.toUpperCase()} / {formatBytes(paper.sizeBytes)} / {paper.mimeType}
+          </p>
+          <p className="mt-1 truncate text-xs text-muted-foreground">来源标识：{paper.storageKey}</p>
         </div>
-        <p className="mt-2 text-xs uppercase tracking-[0.14em] text-muted-foreground">
-          {paper.fileExtension.toUpperCase()} · {formatBytes(paper.sizeBytes)} · {paper.mimeType}
+        <div className="flex flex-col gap-2 text-left text-xs text-muted-foreground sm:items-end sm:text-right">
+          <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+            <Badge className="w-fit" variant="muted">
+              {parseStatusLabel(paper.parseStatus)}
+            </Badge>
+            {paper.parseQuality ? <Badge variant="outline">{paper.parseQuality}</Badge> : null}
+          </div>
+          <span>{formatDate(paper.createdAt)}</span>
+          <div className="flex flex-wrap gap-2 sm:justify-end">
+            <Button
+              disabled={!canParse || isParsing}
+              onClick={() => void onParsePaper(paper)}
+              size="sm"
+              variant={isParsed ? "outline" : "primary"}
+            >
+              <PlayCircle aria-hidden="true" className="h-4 w-4" />
+              {isParsing ? "解析中" : isParsed ? "重新解析" : "解析"}
+            </Button>
+            <Button disabled={!isParsed} onClick={() => void onLoadParseResult(paper)} size="sm" variant="outline">
+              <FileSearch aria-hidden="true" className="h-4 w-4" />
+              查看结果
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-4 grid gap-3 rounded-lg bg-muted/45 p-3 text-xs text-muted-foreground sm:grid-cols-3">
+        <ParseMetric label="章节" value={paper.sectionCount} />
+        <ParseMetric label="片段" value={paper.chunkCount} />
+        <ParseMetric label="解析时间" value={paper.parsedAt ? formatDate(paper.parsedAt) : "未解析"} />
+      </div>
+
+      {paper.parseErrorMessage ? (
+        <p className="mt-3 rounded-lg border border-border bg-card px-3 py-2 text-xs text-muted-foreground">
+          {paper.parseErrorCode} / {paper.parseErrorMessage}
         </p>
-        <p className="mt-1 truncate text-xs text-muted-foreground">来源标识：{paper.storageKey}</p>
-      </div>
-      <div className="flex flex-col gap-1 text-left text-xs text-muted-foreground sm:text-right">
-        <Badge className="w-fit sm:ml-auto" variant="muted">
-          {paper.uploadStatus}
-        </Badge>
-        <span>{formatDate(paper.createdAt)}</span>
-      </div>
+      ) : null}
+
+      {parseResult ? <ParseResultPreview parseResult={parseResult} /> : null}
     </article>
+  );
+}
+
+function ParseMetric({ label, value }: { label: string; value: number | string }) {
+  return (
+    <div>
+      <p className="text-[11px] uppercase tracking-[0.16em] text-muted-foreground">{label}</p>
+      <p className="mt-1 text-sm font-medium text-foreground">{value}</p>
+    </div>
+  );
+}
+
+function ParseResultPreview({ parseResult }: { parseResult: PaperParseResult }) {
+  return (
+    <div className="mt-4 space-y-3 rounded-lg border border-border bg-card p-3">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <ListTree aria-hidden="true" className="h-4 w-4 text-primary" />
+          <p className="text-sm font-medium text-foreground">解析预览</p>
+        </div>
+        <Badge variant="outline">{parseResult.chunks.length} preview chunks</Badge>
+      </div>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {parseResult.sections.slice(0, 4).map((section) => (
+          <div className="rounded-lg bg-muted/55 px-3 py-2" key={section.id}>
+            <p className="truncate text-xs font-medium text-foreground">{section.title}</p>
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              页码 {formatPageRange(section.sourcePageStart, section.sourcePageEnd)}
+            </p>
+          </div>
+        ))}
+      </div>
+      {parseResult.chunks.slice(0, 2).map((chunk) => (
+        <div className="rounded-lg bg-muted/45 px-3 py-2" key={chunk.id}>
+          <p className="text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
+            Chunk {chunk.chunkIndex + 1} / 页码 {formatPageRange(chunk.sourcePageStart, chunk.sourcePageEnd)}
+          </p>
+          <p className="mt-2 line-clamp-3 text-xs leading-5 text-foreground">{chunk.chunkText}</p>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -262,7 +401,7 @@ function FailureList({ failures }: { failures: PaperUploadFailure[] }) {
         <div className="rounded-lg bg-card px-3 py-2" key={failure.filename}>
           <p className="text-sm font-medium text-foreground">{failure.filename}</p>
           <p className="mt-1 text-xs text-muted-foreground">
-            {failure.code} · {failure.message}
+            {failure.code} / {failure.message}
           </p>
         </div>
       ))}
@@ -287,4 +426,27 @@ function formatDate(value: string): string {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(new Date(value));
+}
+
+function parseStatusLabel(status: string): string {
+  const labels: Record<string, string> = {
+    not_parsed: "未解析",
+    parsing: "解析中",
+    parsed: "已解析",
+    parse_failed: "解析失败",
+  };
+
+  return labels[status] ?? status;
+}
+
+function formatPageRange(start: number | null, end: number | null): string {
+  if (start === null && end === null) {
+    return "未知";
+  }
+
+  if (start === end || end === null) {
+    return String(start);
+  }
+
+  return `${start}-${end}`;
 }

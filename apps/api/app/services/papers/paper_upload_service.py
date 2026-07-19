@@ -59,7 +59,7 @@ def get_paper(db: Session, paper_id: str) -> Paper:
 
 
 async def create_paper_from_upload(db: Session, upload_file: UploadFile) -> Paper:
-    original_filename = Path(upload_file.filename or "").name
+    original_filename = Path(upload_file.filename or "").name.strip()
     extension = _get_allowed_extension(original_filename)
     mime_type = upload_file.content_type or "application/octet-stream"
     _validate_mime_type(extension, mime_type)
@@ -143,13 +143,16 @@ async def _store_upload_file(
                 digest.update(chunk)
                 target_file.write(chunk)
     except PaperUploadError:
+        _remove_partial_upload(target_path=target_path, paper_dir=paper_dir)
         raise
     except Exception as error:
+        _remove_partial_upload(target_path=target_path, paper_dir=paper_dir)
         raise PaperUploadError("FILE_SAVE_FAILED", "文件保存失败") from error
     finally:
         await upload_file.close()
 
     if size_bytes == 0:
+        _remove_partial_upload(target_path=target_path, paper_dir=paper_dir)
         raise PaperUploadError("EMPTY_FILE", "不能上传空文件")
 
     # API 只返回相对 storage key，避免把用户本机绝对路径暴露到前端。
@@ -161,3 +164,12 @@ async def _store_upload_file(
         size_bytes=size_bytes,
         digest=digest.hexdigest(),
     )
+
+
+def _remove_partial_upload(target_path: Path, paper_dir: Path) -> None:
+    if target_path.exists():
+        target_path.unlink()
+    try:
+        paper_dir.rmdir()
+    except OSError:
+        pass

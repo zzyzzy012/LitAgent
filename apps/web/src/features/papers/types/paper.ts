@@ -8,6 +8,14 @@ export type Paper = {
   sizeBytes: number;
   sha256: string;
   uploadStatus: string;
+  parseStatus: string;
+  parseQuality: string | null;
+  parsedStorageKey: string | null;
+  sectionCount: number;
+  chunkCount: number;
+  parseErrorCode: string | null;
+  parseErrorMessage: string | null;
+  parsedAt: string | null;
   title: string | null;
   authors: string[] | null;
   publishedYear: number | null;
@@ -40,6 +48,14 @@ export type PaperApiResponse = {
   size_bytes: number;
   sha256: string;
   upload_status: string;
+  parse_status: string;
+  parse_quality: string | null;
+  parsed_storage_key: string | null;
+  section_count: number;
+  chunk_count: number;
+  parse_error_code: string | null;
+  parse_error_message: string | null;
+  parsed_at: string | null;
   title: string | null;
   authors: string[] | null;
   published_year: number | null;
@@ -60,4 +76,68 @@ export type PaperUploadFailureApiResponse = {
 export type PaperBatchUploadApiResponse = {
   papers: PaperApiResponse[];
   failures: PaperUploadFailureApiResponse[];
+};
+
+export type PaperParseResponse = {
+  paper: Paper;
+};
+
+export type PaperParseApiResponse = {
+  paper: PaperApiResponse;
+};
+
+export type PaperSection = {
+  id: string;
+  paperId: string;
+  sectionIndex: number;
+  title: string;
+  sourcePageStart: number | null;
+  sourcePageEnd: number | null;
+};
+
+export type PaperChunkPreview = {
+  id: string;
+  paperId: string;
+  sectionId: string | null;
+  chunkIndex: number;
+  sectionTitle: string | null;
+  chunkText: string;
+  sourcePageStart: number | null;
+  sourcePageEnd: number | null;
+  parseQuality: string;
+};
+
+export type PaperParseResult = {
+  paper: Paper;
+  sections: PaperSection[];
+  chunks: PaperChunkPreview[];
+  chunkPreviewLimit: number;
+};
+
+export type PaperSectionApiResponse = {
+  id: string;
+  paper_id: string;
+  section_index: number;
+  title: string;
+  source_page_start: number | null;
+  source_page_end: number | null;
+};
+
+export type PaperChunkPreviewApiResponse = {
+  id: string;
+  paper_id: string;
+  section_id: string | null;
+  chunk_index: number;
+  section_title: string | null;
+  chunk_text: string;
+  source_page_start: number | null;
+  source_page_end: number | null;
+  parse_quality: string;
+};
+
+export type PaperParseResultApiResponse = {
+  paper: PaperApiResponse;
+  sections: PaperSectionApiResponse[];
+  chunks: PaperChunkPreviewApiResponse[];
+  chunk_preview_limit: number;
 };

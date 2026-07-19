@@ -13,6 +13,14 @@ class PaperResponse(BaseModel):
     size_bytes: int
     sha256: str
     upload_status: str
+    parse_status: str
+    parse_quality: str | None
+    parsed_storage_key: str | None
+    section_count: int
+    chunk_count: int
+    parse_error_code: str | None
+    parse_error_message: str | None
+    parsed_at: datetime | None
     title: str | None
     authors: list[str] | None
     published_year: int | None
@@ -35,3 +43,39 @@ class PaperUploadFailure(BaseModel):
 class PaperBatchUploadResponse(BaseModel):
     papers: list[PaperResponse]
     failures: list[PaperUploadFailure]
+
+
+class PaperParseResponse(BaseModel):
+    paper: PaperResponse
+
+
+class PaperSectionResponse(BaseModel):
+    id: str
+    paper_id: str
+    section_index: int
+    title: str
+    source_page_start: int | None
+    source_page_end: int | None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class PaperChunkPreviewResponse(BaseModel):
+    id: str
+    paper_id: str
+    section_id: str | None
+    chunk_index: int
+    section_title: str | None
+    chunk_text: str
+    source_page_start: int | None
+    source_page_end: int | None
+    parse_quality: str
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class PaperParseResultResponse(BaseModel):
+    paper: PaperResponse
+    sections: list[PaperSectionResponse]
+    chunks: list[PaperChunkPreviewResponse]
+    chunk_preview_limit: int
