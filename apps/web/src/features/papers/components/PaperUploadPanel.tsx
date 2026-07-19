@@ -55,6 +55,7 @@ export function PaperUploadPanel() {
   const [embeddingProviderConfig, setEmbeddingProviderConfig] = useState<EmbeddingProviderConfig>({
     provider: "gemini",
     model: "gemini/gemini-embedding-001",
+    apiKey: "",
     baseUrl: "",
     dimension: 768,
     timeoutSeconds: 30,

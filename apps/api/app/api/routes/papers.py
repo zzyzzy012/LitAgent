@@ -196,6 +196,7 @@ def build_embeddings(
         provider_config = normalize_embedding_provider_config(
             provider=payload.provider_config.provider,
             model=payload.provider_config.model,
+            api_key=payload.provider_config.api_key,
             base_url=payload.provider_config.base_url,
             dimension=payload.provider_config.dimension,
             timeout_seconds=payload.provider_config.timeout_seconds,

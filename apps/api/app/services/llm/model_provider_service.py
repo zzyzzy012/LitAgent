@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from litellm import embedding
+from litellm import completion, embedding
 
 from app.core.config import settings
 
@@ -25,6 +25,15 @@ class EmbeddingProviderConfig:
 
 
 @dataclass(frozen=True)
+class ChatProviderConfig:
+    provider: str
+    model: str
+    api_key: str
+    base_url: str | None
+    timeout_seconds: int
+
+
+@dataclass(frozen=True)
 class EmbeddingResult:
     vectors: list[list[float]]
     model_provider: str
@@ -32,9 +41,17 @@ class EmbeddingResult:
     embedding_dimension: int
 
 
+@dataclass(frozen=True)
+class ChatCompletionResult:
+    content: str
+    model_provider: str
+    model_name: str
+
+
 def normalize_embedding_provider_config(
     provider: str,
     model: str,
+    api_key: str | None,
     base_url: str | None,
     dimension: int,
     timeout_seconds: int,
@@ -46,8 +63,8 @@ def normalize_embedding_provider_config(
     if not normalized_provider or not normalized_model:
         raise ModelProviderError("EMBEDDING_PROVIDER_NOT_CONFIGURED", "请先填写 embedding provider 和 model")
 
-    api_key = (settings.get_provider_api_key(normalized_provider) or "").strip()
-    if not api_key:
+    resolved_api_key = _resolve_provider_api_key(provider=normalized_provider, request_api_key=api_key)
+    if not resolved_api_key:
         raise ModelProviderError("EMBEDDING_PROVIDER_NOT_CONFIGURED", "请先在 .env 中配置对应 provider 的 API Key")
 
     if dimension != SUPPORTED_VECTOR_DIMENSION:
@@ -57,10 +74,45 @@ def normalize_embedding_provider_config(
         provider=normalized_provider,
         model=normalized_model,
         dimension=dimension,
-        api_key=api_key,
+        api_key=resolved_api_key,
         base_url=normalized_base_url,
         timeout_seconds=timeout_seconds,
     )
+
+
+def normalize_chat_provider_config(
+    provider: str,
+    model: str,
+    api_key: str | None,
+    base_url: str | None,
+    timeout_seconds: int,
+) -> ChatProviderConfig:
+    normalized_provider = provider.strip()
+    normalized_model = model.strip()
+    normalized_base_url = base_url.strip() if base_url else None
+
+    if not normalized_provider or not normalized_model:
+        raise ModelProviderError("CHAT_PROVIDER_NOT_CONFIGURED", "请先填写 chat provider 和 model")
+
+    resolved_api_key = _resolve_provider_api_key(provider=normalized_provider, request_api_key=api_key)
+    if not resolved_api_key:
+        raise ModelProviderError("CHAT_PROVIDER_NOT_CONFIGURED", "请先在 .env 中配置对应 provider 的 API Key")
+
+    return ChatProviderConfig(
+        provider=normalized_provider,
+        model=normalized_model,
+        api_key=resolved_api_key,
+        base_url=normalized_base_url,
+        timeout_seconds=timeout_seconds,
+    )
+
+
+def _resolve_provider_api_key(provider: str, request_api_key: str | None) -> str:
+    # 用户临时填写的 API Key 只用于本次请求；未填写时回退到后端 .env，兼容本地单用户部署。
+    if request_api_key and request_api_key.strip():
+        return request_api_key.strip()
+
+    return (settings.get_provider_api_key(provider) or "").strip()
 
 
 def embed_texts(texts: list[str], config: EmbeddingProviderConfig) -> EmbeddingResult:
@@ -102,4 +154,38 @@ def embed_texts(texts: list[str], config: EmbeddingProviderConfig) -> EmbeddingR
         model_provider=config.provider,
         embedding_model=config.model,
         embedding_dimension=config.dimension,
+    )
+
+
+def generate_chat_completion(
+    messages: list[dict[str, str]],
+    config: ChatProviderConfig,
+) -> ChatCompletionResult:
+    try:
+        # Chat 调用统一走 LiteLLM，API Key 只从后端配置读取，避免前端或业务层接触密钥。
+        response = completion(
+            model=config.model,
+            messages=messages,
+            api_key=config.api_key,
+            api_base=config.base_url,
+            timeout=config.timeout_seconds,
+            temperature=0.2,
+        )
+    except Exception as error:
+        raise ModelProviderError("CHAT_PROVIDER_FAILED", "chat provider 调用失败，请检查配置和额度") from error
+
+    choices = response.get("choices") if isinstance(response, dict) else getattr(response, "choices", None)
+    if not choices:
+        raise ModelProviderError("CHAT_PROVIDER_FAILED", "chat provider 返回格式无效")
+
+    first_choice = choices[0]
+    message = first_choice.get("message") if isinstance(first_choice, dict) else getattr(first_choice, "message", None)
+    content = message.get("content") if isinstance(message, dict) else getattr(message, "content", None)
+    if not isinstance(content, str) or not content.strip():
+        raise ModelProviderError("CHAT_PROVIDER_FAILED", "chat provider 返回内容为空")
+
+    return ChatCompletionResult(
+        content=content.strip(),
+        model_provider=config.provider,
+        model_name=config.model,
     )

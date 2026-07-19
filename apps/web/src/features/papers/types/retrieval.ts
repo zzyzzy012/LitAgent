@@ -1,6 +1,7 @@
 export type EmbeddingProviderConfig = {
   provider: string;
   model: string;
+  apiKey?: string | null;
   baseUrl?: string | null;
   dimension: number;
   timeoutSeconds: number;
@@ -9,6 +10,7 @@ export type EmbeddingProviderConfig = {
 export type EmbeddingProviderConfigApiRequest = {
   provider: string;
   model: string;
+  api_key: string | null;
   base_url: string | null;
   dimension: number;
   timeout_seconds: number;

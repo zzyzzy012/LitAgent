@@ -74,6 +74,16 @@ export function RetrievalQueryPanel({ providerConfig, onProviderConfigChange }: 
             />
           </label>
           <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+            API Key
+            <input
+              className="h-10 rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none transition focus:ring-2 focus:ring-ring"
+              onChange={(event) => onProviderConfigChange({ ...providerConfig, apiKey: event.target.value })}
+              placeholder="留空则使用后端 .env"
+              type="password"
+              value={providerConfig.apiKey ?? ""}
+            />
+          </label>
+          <label className="grid gap-1 text-xs font-medium text-muted-foreground">
             Dimension
             <input
               className="h-10 rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none transition focus:ring-2 focus:ring-ring"
@@ -121,7 +131,7 @@ export function RetrievalQueryPanel({ providerConfig, onProviderConfigChange }: 
         </form>
 
         <p className="text-xs leading-5 text-muted-foreground">
-          API Key 从后端 .env 读取。入库和检索请使用同一 provider、model 和 dimension，避免向量空间不一致。
+          API Key 可临时填写并随本次请求发送；留空则从后端 .env 读取。入库和检索请使用同一 provider、model 和 dimension，避免向量空间不一致。
         </p>
 
         {error ? (

@@ -81,6 +81,7 @@ function mapProviderConfig(config: EmbeddingProviderConfig): EmbeddingProviderCo
   return {
     provider: config.provider,
     model: config.model,
+    api_key: config.apiKey?.trim() ? config.apiKey.trim() : null,
     base_url: config.baseUrl?.trim() ? config.baseUrl.trim() : null,
     dimension: config.dimension,
     timeout_seconds: config.timeoutSeconds,

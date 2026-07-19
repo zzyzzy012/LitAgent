@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field
 class EmbeddingProviderConfigRequest(BaseModel):
     provider: str = Field(min_length=1, max_length=80)
     model: str = Field(min_length=1, max_length=120)
+    api_key: str | None = Field(default=None, max_length=500)
     base_url: str | None = Field(default=None, max_length=300)
     dimension: int = Field(default=768, ge=1, le=4096)
     timeout_seconds: int = Field(default=30, ge=5, le=120)
