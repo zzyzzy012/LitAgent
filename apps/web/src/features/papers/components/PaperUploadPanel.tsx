@@ -10,6 +10,7 @@ import {
   ListTree,
   PlayCircle,
   RefreshCw,
+  Scissors,
   ShieldCheck,
   Upload,
 } from "lucide-react";
@@ -22,8 +23,15 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader } from "@/components/ui/Card";
 import { Separator } from "@/components/ui/Separator";
-import { getPaperParseResult, listPapers, parsePaper, uploadPapers } from "../services/paperService";
-import type { Paper, PaperParseResult, PaperUploadFailure } from "../types/paper";
+import {
+  buildPaperChunks,
+  getPaperChunks,
+  getPaperParseResult,
+  listPapers,
+  parsePaper,
+  uploadPapers,
+} from "../services/paperService";
+import type { Paper, PaperChunkListResponse, PaperParseResult, PaperUploadFailure } from "../types/paper";
 
 const acceptedExtensions = [".pdf", ".doc", ".docx", ".txt", ".md", ".csv", ".xls", ".xlsx"];
 
@@ -36,7 +44,9 @@ export function PaperUploadPanel() {
   const [error, setError] = useState<string | null>(null);
   const [failures, setFailures] = useState<PaperUploadFailure[]>([]);
   const [parsingPaperIds, setParsingPaperIds] = useState<Set<string>>(() => new Set());
+  const [chunkingPaperIds, setChunkingPaperIds] = useState<Set<string>>(() => new Set());
   const [parseResults, setParseResults] = useState<Record<string, PaperParseResult>>({});
+  const [chunkResults, setChunkResults] = useState<Record<string, PaperChunkListResponse>>({});
 
   const acceptValue = useMemo(() => acceptedExtensions.join(","), []);
 
@@ -132,6 +142,55 @@ export function PaperUploadPanel() {
       }));
     } catch (parseError) {
       setError(parseError instanceof Error ? parseError.message : "解析结果加载失败");
+    }
+  }
+
+  async function handleBuildChunks(paper: Paper) {
+    setChunkingPaperIds((currentIds) => new Set(currentIds).add(paper.id));
+    setError(null);
+    setMessage(null);
+
+    try {
+      const chunkResponse = await buildPaperChunks(paper.id);
+      setPapers((currentPapers) =>
+        currentPapers.map((currentPaper) =>
+          currentPaper.id === chunkResponse.paper.id ? chunkResponse.paper : currentPaper,
+        ),
+      );
+      setChunkResults((currentResults) => ({
+        ...currentResults,
+        [paper.id]: {
+          paper: chunkResponse.paper,
+          chunks: chunkResponse.chunks,
+          total: chunkResponse.total,
+          limit: chunkResponse.chunks.length,
+          offset: 0,
+        },
+      }));
+      setMessage(`已完成切分：${chunkResponse.total} 个 RAG 片段`);
+    } catch (chunkError) {
+      setError(chunkError instanceof Error ? chunkError.message : "文档切分失败");
+      await refreshPapers();
+    } finally {
+      setChunkingPaperIds((currentIds) => {
+        const nextIds = new Set(currentIds);
+        nextIds.delete(paper.id);
+        return nextIds;
+      });
+    }
+  }
+
+  async function handleLoadChunks(paper: Paper) {
+    setError(null);
+
+    try {
+      const chunkResult = await getPaperChunks(paper.id);
+      setChunkResults((currentResults) => ({
+        ...currentResults,
+        [paper.id]: chunkResult,
+      }));
+    } catch (chunkError) {
+      setError(chunkError instanceof Error ? chunkError.message : "文档片段加载失败");
     }
   }
 
@@ -257,8 +316,12 @@ export function PaperUploadPanel() {
               <AnimatedList className="gap-3">
                 {papers.map((paper) => (
                   <PaperRow
+                    chunkResult={chunkResults[paper.id]}
+                    isChunking={chunkingPaperIds.has(paper.id)}
                     isParsing={parsingPaperIds.has(paper.id)}
                     key={paper.id}
+                    onBuildChunks={handleBuildChunks}
+                    onLoadChunks={handleLoadChunks}
                     onLoadParseResult={handleLoadParseResult}
                     onParsePaper={handleParsePaper}
                     paper={paper}
@@ -275,14 +338,28 @@ export function PaperUploadPanel() {
 }
 
 type PaperRowProps = {
+  chunkResult?: PaperChunkListResponse;
+  isChunking: boolean;
   isParsing: boolean;
+  onBuildChunks: (paper: Paper) => void;
+  onLoadChunks: (paper: Paper) => void;
   onLoadParseResult: (paper: Paper) => void;
   onParsePaper: (paper: Paper) => void;
   paper: Paper;
   parseResult?: PaperParseResult;
 };
 
-function PaperRow({ isParsing, onLoadParseResult, onParsePaper, paper, parseResult }: PaperRowProps) {
+function PaperRow({
+  chunkResult,
+  isChunking,
+  isParsing,
+  onBuildChunks,
+  onLoadChunks,
+  onLoadParseResult,
+  onParsePaper,
+  paper,
+  parseResult,
+}: PaperRowProps) {
   const canParse = paper.fileExtension.toLowerCase() === "pdf";
   const isParsed = paper.parseStatus === "parsed";
 
@@ -321,6 +398,14 @@ function PaperRow({ isParsing, onLoadParseResult, onParsePaper, paper, parseResu
               <FileSearch aria-hidden="true" className="h-4 w-4" />
               查看结果
             </Button>
+            <Button disabled={!isParsed || isChunking} onClick={() => void onBuildChunks(paper)} size="sm" variant="outline">
+              <Scissors aria-hidden="true" className="h-4 w-4" />
+              {isChunking ? "切分中" : "切分"}
+            </Button>
+            <Button disabled={!isParsed || paper.chunkCount === 0} onClick={() => void onLoadChunks(paper)} size="sm" variant="outline">
+              <ListTree aria-hidden="true" className="h-4 w-4" />
+              查看 chunk
+            </Button>
           </div>
         </div>
       </div>
@@ -338,6 +423,7 @@ function PaperRow({ isParsing, onLoadParseResult, onParsePaper, paper, parseResu
       ) : null}
 
       {parseResult ? <ParseResultPreview parseResult={parseResult} /> : null}
+      {chunkResult ? <ChunkResultPreview chunkResult={chunkResult} /> : null}
     </article>
   );
 }
@@ -376,6 +462,35 @@ function ParseResultPreview({ parseResult }: { parseResult: PaperParseResult }) 
           <p className="text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
             Chunk {chunk.chunkIndex + 1} / 页码 {formatPageRange(chunk.sourcePageStart, chunk.sourcePageEnd)}
           </p>
+          <p className="mt-2 line-clamp-3 text-xs leading-5 text-foreground">{chunk.chunkText}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ChunkResultPreview({ chunkResult }: { chunkResult: PaperChunkListResponse }) {
+  return (
+    <div className="mt-4 space-y-3 rounded-lg border border-border bg-card p-3">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <Scissors aria-hidden="true" className="h-4 w-4 text-primary" />
+          <p className="text-sm font-medium text-foreground">RAG 切分预览</p>
+        </div>
+        <Badge variant="outline">
+          {chunkResult.chunks.length}/{chunkResult.total} chunks
+        </Badge>
+      </div>
+      {chunkResult.chunks.slice(0, 3).map((chunk) => (
+        <div className="rounded-lg bg-muted/45 px-3 py-2" key={chunk.id}>
+          <div className="flex flex-wrap items-center gap-2 text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
+            <span>Chunk {chunk.chunkIndex + 1}</span>
+            <span>页码 {formatPageRange(chunk.sourcePageStart, chunk.sourcePageEnd)}</span>
+            <span>{chunk.parseQuality}</span>
+          </div>
+          {chunk.sectionTitle ? (
+            <p className="mt-2 truncate text-xs font-medium text-foreground">{chunk.sectionTitle}</p>
+          ) : null}
           <p className="mt-2 line-clamp-3 text-xs leading-5 text-foreground">{chunk.chunkText}</p>
         </div>
       ))}

@@ -107,11 +107,30 @@ export type PaperChunkPreview = {
   parseQuality: string;
 };
 
+export type PaperChunk = PaperChunkPreview & {
+  createdAt: string;
+  updatedAt: string;
+};
+
 export type PaperParseResult = {
   paper: Paper;
   sections: PaperSection[];
   chunks: PaperChunkPreview[];
   chunkPreviewLimit: number;
+};
+
+export type PaperChunkListResponse = {
+  paper: Paper;
+  chunks: PaperChunk[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
+export type PaperChunkBuildResponse = {
+  paper: Paper;
+  chunks: PaperChunk[];
+  total: number;
 };
 
 export type PaperSectionApiResponse = {
@@ -135,9 +154,28 @@ export type PaperChunkPreviewApiResponse = {
   parse_quality: string;
 };
 
+export type PaperChunkApiResponse = PaperChunkPreviewApiResponse & {
+  created_at: string;
+  updated_at: string;
+};
+
 export type PaperParseResultApiResponse = {
   paper: PaperApiResponse;
   sections: PaperSectionApiResponse[];
   chunks: PaperChunkPreviewApiResponse[];
   chunk_preview_limit: number;
+};
+
+export type PaperChunkListApiResponse = {
+  paper: PaperApiResponse;
+  chunks: PaperChunkApiResponse[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
+export type PaperChunkBuildApiResponse = {
+  paper: PaperApiResponse;
+  chunks: PaperChunkApiResponse[];
+  total: number;
 };

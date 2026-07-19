@@ -74,8 +74,27 @@ class PaperChunkPreviewResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class PaperChunkResponse(PaperChunkPreviewResponse):
+    created_at: datetime
+    updated_at: datetime
+
+
 class PaperParseResultResponse(BaseModel):
     paper: PaperResponse
     sections: list[PaperSectionResponse]
     chunks: list[PaperChunkPreviewResponse]
     chunk_preview_limit: int
+
+
+class PaperChunkListResponse(BaseModel):
+    paper: PaperResponse
+    chunks: list[PaperChunkResponse]
+    total: int
+    limit: int
+    offset: int
+
+
+class PaperChunkBuildResponse(BaseModel):
+    paper: PaperResponse
+    chunks: list[PaperChunkResponse]
+    total: int

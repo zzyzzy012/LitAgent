@@ -19,6 +19,10 @@ class Settings(BaseSettings):
     parse_chunk_max_chars: int = 1800
     parse_chunk_min_chars: int = 200
     parse_result_preview_limit: int = 30
+    rag_chunk_min_chars: int = 200
+    rag_chunk_target_chars: int = 1200
+    rag_chunk_max_chars: int = 1800
+    rag_chunk_overlap_chars: int = 160
     allowed_upload_extensions: list[str] = [
         "pdf",
         "doc",

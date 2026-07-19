@@ -1,17 +1,25 @@
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
 from app.schemas.papers import (
     PaperBatchUploadResponse,
+    PaperChunkBuildResponse,
+    PaperChunkListResponse,
     PaperChunkPreviewResponse,
+    PaperChunkResponse,
     PaperListResponse,
     PaperParseResponse,
     PaperParseResultResponse,
     PaperResponse,
     PaperSectionResponse,
     PaperUploadFailure,
+)
+from app.services.rag.paper_chunk_service import (
+    PaperChunkError,
+    list_paper_chunks,
+    rebuild_paper_chunks,
 )
 from app.services.papers.paper_parse_service import (
     PaperParseError,
@@ -129,6 +137,52 @@ def get_paper_parse_result(
         raise _database_unavailable_error("请确认 PostgreSQL 已启动并已执行解析表迁移") from error
 
 
+@router.post("/{paper_id}/chunks", response_model=PaperChunkBuildResponse)
+def build_paper_chunks(
+    paper_id: str,
+    db: Session = Depends(get_db),
+) -> PaperChunkBuildResponse:
+    try:
+        result = rebuild_paper_chunks(db=db, paper_id=paper_id)
+        return PaperChunkBuildResponse(
+            paper=PaperResponse.model_validate(result.paper),
+            chunks=[PaperChunkResponse.model_validate(chunk) for chunk in result.chunks],
+            total=result.total,
+        )
+    except PaperChunkError as error:
+        raise HTTPException(
+            status_code=_status_code_for_error(error.code),
+            detail={"code": error.code, "message": error.message},
+        ) from error
+    except OperationalError as error:
+        raise _database_unavailable_error("请确认 PostgreSQL 已启动并已执行解析表迁移") from error
+
+
+@router.get("/{paper_id}/chunks", response_model=PaperChunkListResponse)
+def get_paper_chunks(
+    paper_id: str,
+    limit: int = Query(default=30, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+) -> PaperChunkListResponse:
+    try:
+        result = list_paper_chunks(db=db, paper_id=paper_id, limit=limit, offset=offset)
+        return PaperChunkListResponse(
+            paper=PaperResponse.model_validate(result.paper),
+            chunks=[PaperChunkResponse.model_validate(chunk) for chunk in result.chunks],
+            total=result.total,
+            limit=result.limit,
+            offset=result.offset,
+        )
+    except PaperChunkError as error:
+        raise HTTPException(
+            status_code=_status_code_for_error(error.code),
+            detail={"code": error.code, "message": error.message},
+        ) from error
+    except OperationalError as error:
+        raise _database_unavailable_error("请确认 PostgreSQL 已启动并已执行解析表迁移") from error
+
+
 def _database_unavailable_error(message: str) -> HTTPException:
     return HTTPException(
         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -144,7 +198,7 @@ def _status_code_for_error(code: str) -> int:
         return status.HTTP_404_NOT_FOUND
     if code in {"PAPER_FILE_NOT_FOUND", "PAPER_PARSE_RESULT_NOT_FOUND"}:
         return status.HTTP_404_NOT_FOUND
-    if code in {"FILE_SAVE_FAILED", "PAPER_METADATA_SAVE_FAILED", "PAPER_PARSE_FAILED"}:
+    if code in {"FILE_SAVE_FAILED", "PAPER_METADATA_SAVE_FAILED", "PAPER_PARSE_FAILED", "PAPER_CHUNK_FAILED"}:
         return status.HTTP_500_INTERNAL_SERVER_ERROR
 
     return status.HTTP_400_BAD_REQUEST

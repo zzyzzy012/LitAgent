@@ -2,6 +2,11 @@ import { apiBaseUrl } from "@/lib/apiClient";
 import type {
   Paper,
   PaperApiResponse,
+  PaperChunkApiResponse,
+  PaperChunkBuildApiResponse,
+  PaperChunkBuildResponse,
+  PaperChunkListApiResponse,
+  PaperChunkListResponse,
   PaperChunkPreviewApiResponse,
   PaperBatchUploadApiResponse,
   PaperBatchUploadResponse,
@@ -92,6 +97,44 @@ export async function getPaperParseResult(paperId: string): Promise<PaperParseRe
   };
 }
 
+export async function buildPaperChunks(paperId: string): Promise<PaperChunkBuildResponse> {
+  const response = await fetch(`${apiBaseUrl}/api/papers/${paperId}/chunks`, {
+    method: "POST",
+  });
+
+  if (!response.ok) {
+    const payload = (await response.json().catch(() => null)) as ApiErrorPayload | null;
+    throw new Error(payload?.detail?.message ?? "文档切分失败");
+  }
+
+  const payload = (await response.json()) as PaperChunkBuildApiResponse;
+  return {
+    paper: mapPaper(payload.paper),
+    chunks: payload.chunks.map(mapChunk),
+    total: payload.total,
+  };
+}
+
+export async function getPaperChunks(paperId: string): Promise<PaperChunkListResponse> {
+  const response = await fetch(`${apiBaseUrl}/api/papers/${paperId}/chunks?limit=30&offset=0`, {
+    cache: "no-store",
+  });
+
+  if (!response.ok) {
+    const payload = (await response.json().catch(() => null)) as ApiErrorPayload | null;
+    throw new Error(payload?.detail?.message ?? "文档片段加载失败");
+  }
+
+  const payload = (await response.json()) as PaperChunkListApiResponse;
+  return {
+    paper: mapPaper(payload.paper),
+    chunks: payload.chunks.map(mapChunk),
+    total: payload.total,
+    limit: payload.limit,
+    offset: payload.offset,
+  };
+}
+
 function mapPaper(paper: PaperApiResponse): Paper {
   return {
     id: paper.id,
@@ -141,5 +184,13 @@ function mapChunkPreview(chunk: PaperChunkPreviewApiResponse) {
     sourcePageStart: chunk.source_page_start,
     sourcePageEnd: chunk.source_page_end,
     parseQuality: chunk.parse_quality,
+  };
+}
+
+function mapChunk(chunk: PaperChunkApiResponse) {
+  return {
+    ...mapChunkPreview(chunk),
+    createdAt: chunk.created_at,
+    updatedAt: chunk.updated_at,
   };
 }

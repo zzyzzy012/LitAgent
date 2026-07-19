@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.db.models import Paper, PaperChunk, PaperSection
+from app.services.rag.paper_chunk_service import RagChunk, build_rag_chunks_from_pages, replace_paper_chunks
 from app.services.papers.paper_upload_service import PaperUploadError, get_paper
 
 PARSE_STATUS_NOT_PARSED = "not_parsed"
@@ -37,15 +38,6 @@ class ParsedSection:
     title: str
     page_start: int | None
     page_end: int | None
-
-
-@dataclass(frozen=True)
-class ParsedChunk:
-    text: str
-    section_title: str | None
-    page_start: int | None
-    page_end: int | None
-    quality: str
 
 
 @dataclass(frozen=True)
@@ -232,86 +224,11 @@ def _clean_title(value: str) -> str:
     return re.sub(r"\s+", " ", value).strip()[:300]
 
 
-def _build_chunks(pages: list[ParsedPage], sections: list[ParsedSection]) -> list[ParsedChunk]:
-    chunks: list[ParsedChunk] = []
-    current_text = ""
-    current_start_page: int | None = None
-    current_end_page: int | None = None
-    current_section_title: str | None = None
-
-    for page in pages:
-        page_text = _normalize_markdown_text(page.text)
-        if not page_text:
-            continue
-
-        section_title = _section_for_page(sections=sections, page_number=page.page_number)
-        paragraphs = [item.strip() for item in re.split(r"\n{2,}", page_text) if item.strip()]
-        for paragraph in paragraphs:
-            if current_start_page is None:
-                current_start_page = page.page_number
-                current_section_title = section_title
-
-            if len(current_text) + len(paragraph) + 2 > settings.parse_chunk_max_chars and len(current_text) >= settings.parse_chunk_min_chars:
-                chunks.append(
-                    ParsedChunk(
-                        text=current_text.strip(),
-                        section_title=current_section_title,
-                        page_start=current_start_page,
-                        page_end=current_end_page,
-                        quality=_chunk_quality(current_text),
-                    )
-                )
-                current_text = ""
-                current_start_page = page.page_number
-                current_section_title = section_title
-
-            current_text = f"{current_text}\n\n{paragraph}".strip()
-            current_end_page = page.page_number
-
-    if current_text.strip():
-        chunks.append(
-            ParsedChunk(
-                text=current_text.strip(),
-                section_title=current_section_title,
-                page_start=current_start_page,
-                page_end=current_end_page,
-                quality=_chunk_quality(current_text),
-            )
-        )
-
-    return chunks
+def _build_chunks(pages: list[ParsedPage], sections: list[ParsedSection]) -> list[RagChunk]:
+    return build_rag_chunks_from_pages(pages=pages, sections=sections)
 
 
-def _normalize_markdown_text(value: str) -> str:
-    lines = [line.rstrip() for line in value.splitlines()]
-    return "\n".join(lines).strip()
-
-
-def _section_for_page(sections: list[ParsedSection], page_number: int) -> str | None:
-    for section in sections:
-        start = section.page_start or page_number
-        end = section.page_end or start
-        if start <= page_number <= end:
-            return section.title
-
-    return sections[-1].title if sections else None
-
-
-def _chunk_quality(text: str) -> str:
-    compact = re.sub(r"\s+", "", text)
-    if len(compact) < settings.parse_chunk_min_chars:
-        return "low"
-
-    replacement_ratio = text.count("\ufffd") / max(len(text), 1)
-    if replacement_ratio > 0.02:
-        return "low"
-    if len(compact) < settings.parse_chunk_max_chars * 0.4:
-        return "medium"
-
-    return "high"
-
-
-def _overall_quality(chunks: list[ParsedChunk], sections: list[ParsedSection]) -> str:
+def _overall_quality(chunks: list[RagChunk], sections: list[ParsedSection]) -> str:
     if not chunks:
         return "low"
 
@@ -342,13 +259,12 @@ def _replace_parse_rows(
     db: Session,
     paper: Paper,
     sections: list[ParsedSection],
-    chunks: list[ParsedChunk],
+    chunks: list[RagChunk],
 ) -> None:
     db.execute(delete(PaperChunk).where(PaperChunk.paper_id == paper.id))
     db.execute(delete(PaperSection).where(PaperSection.paper_id == paper.id))
 
     section_rows: list[PaperSection] = []
-    section_id_by_title: dict[str, str] = {}
     for index, section in enumerate(sections):
         section_row = PaperSection(
             id=str(uuid4()),
@@ -359,25 +275,9 @@ def _replace_parse_rows(
             source_page_end=section.page_end,
         )
         section_rows.append(section_row)
-        section_id_by_title.setdefault(section.title, section_row.id)
 
     db.add_all(section_rows)
     # 先写入章节行，再写入引用章节 id 的 chunk，避免 ORM 无 relationship 时批量插入顺序触发外键错误。
     db.flush()
 
-    chunk_rows = [
-        PaperChunk(
-            id=str(uuid4()),
-            paper_id=paper.id,
-            section_id=section_id_by_title.get(chunk.section_title or ""),
-            chunk_index=index,
-            section_title=chunk.section_title,
-            chunk_text=chunk.text,
-            source_page_start=chunk.page_start,
-            source_page_end=chunk.page_end,
-            parse_quality=chunk.quality,
-        )
-        for index, chunk in enumerate(chunks)
-    ]
-
-    db.add_all(chunk_rows)
+    replace_paper_chunks(db=db, paper=paper, sections=section_rows, chunks=chunks)
