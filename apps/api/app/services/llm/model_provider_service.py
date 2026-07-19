@@ -1,0 +1,105 @@
+from dataclasses import dataclass
+
+from litellm import embedding
+
+from app.core.config import settings
+
+SUPPORTED_VECTOR_DIMENSION = 768
+
+
+class ModelProviderError(Exception):
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+@dataclass(frozen=True)
+class EmbeddingProviderConfig:
+    provider: str
+    model: str
+    dimension: int
+    api_key: str
+    base_url: str | None
+    timeout_seconds: int
+
+
+@dataclass(frozen=True)
+class EmbeddingResult:
+    vectors: list[list[float]]
+    model_provider: str
+    embedding_model: str
+    embedding_dimension: int
+
+
+def normalize_embedding_provider_config(
+    provider: str,
+    model: str,
+    base_url: str | None,
+    dimension: int,
+    timeout_seconds: int,
+) -> EmbeddingProviderConfig:
+    normalized_provider = provider.strip()
+    normalized_model = model.strip()
+    normalized_base_url = base_url.strip() if base_url else None
+
+    if not normalized_provider or not normalized_model:
+        raise ModelProviderError("EMBEDDING_PROVIDER_NOT_CONFIGURED", "请先填写 embedding provider 和 model")
+
+    api_key = (settings.get_provider_api_key(normalized_provider) or "").strip()
+    if not api_key:
+        raise ModelProviderError("EMBEDDING_PROVIDER_NOT_CONFIGURED", "请先在 .env 中配置对应 provider 的 API Key")
+
+    if dimension != SUPPORTED_VECTOR_DIMENSION:
+        raise ModelProviderError("EMBEDDING_DIMENSION_UNSUPPORTED", "当前向量库只支持 768 维 embedding")
+
+    return EmbeddingProviderConfig(
+        provider=normalized_provider,
+        model=normalized_model,
+        dimension=dimension,
+        api_key=api_key,
+        base_url=normalized_base_url,
+        timeout_seconds=timeout_seconds,
+    )
+
+
+def embed_texts(texts: list[str], config: EmbeddingProviderConfig) -> EmbeddingResult:
+    cleaned_texts = [text.strip() for text in texts if text.strip()]
+    if not cleaned_texts:
+        raise ModelProviderError("EMBEDDING_TEXT_EMPTY", "没有可生成向量的文本")
+
+    try:
+        # 通过 LiteLLM 统一适配不同 embedding provider；API Key 只从后端 .env 读取，不进入前端请求。
+        response = embedding(
+            model=config.model,
+            input=cleaned_texts,
+            dimensions=config.dimension,
+            api_key=config.api_key,
+            api_base=config.base_url,
+            timeout=config.timeout_seconds,
+        )
+    except Exception as error:
+        raise ModelProviderError("EMBEDDING_PROVIDER_FAILED", "embedding provider 调用失败，请检查配置和额度") from error
+
+    data = response.get("data") if isinstance(response, dict) else getattr(response, "data", None)
+    if not isinstance(data, list):
+        raise ModelProviderError("EMBEDDING_PROVIDER_FAILED", "embedding provider 返回格式无效")
+
+    vectors: list[list[float]] = []
+    for item in sorted(data, key=lambda value: int(value.get("index", 0)) if isinstance(value, dict) else 0):
+        vector = item.get("embedding") if isinstance(item, dict) else getattr(item, "embedding", None)
+        if not isinstance(vector, list):
+            raise ModelProviderError("EMBEDDING_PROVIDER_FAILED", "embedding provider 返回向量格式无效")
+        if len(vector) != config.dimension:
+            raise ModelProviderError("EMBEDDING_DIMENSION_MISMATCH", "embedding 维度与配置不一致，请检查模型和向量库维度")
+        vectors.append([float(value) for value in vector])
+
+    if len(vectors) != len(cleaned_texts):
+        raise ModelProviderError("EMBEDDING_PROVIDER_FAILED", "embedding provider 返回数量与请求数量不一致")
+
+    return EmbeddingResult(
+        vectors=vectors,
+        model_provider=config.provider,
+        embedding_model=config.model,
+        embedding_dimension=config.dimension,
+    )

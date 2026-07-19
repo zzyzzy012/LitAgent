@@ -1,4 +1,5 @@
 from functools import lru_cache
+import os
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -36,6 +37,12 @@ class Settings(BaseSettings):
     deepseek_api_key: str | None = None
     deepseek_base_url: str = "https://api.deepseek.com"
     deepseek_model: str = "deepseek-chat"
+    gemini_api_key: str | None = None
+    openai_api_key: str | None = None
+    jina_api_key: str | None = None
+    kimi_api_key: str | None = None
+    minimax_api_key: str | None = None
+    litagent_embedding_api_key: str | None = None
 
     # 后端配置统一从根目录 .env 读取，避免 API Key 散落在业务代码或前端环境中。
     model_config = SettingsConfigDict(
@@ -47,6 +54,26 @@ class Settings(BaseSettings):
     @property
     def resolved_cors_origins(self) -> list[str]:
         return list(dict.fromkeys([*self.cors_origins, *LOCAL_DEV_CORS_ORIGINS]))
+
+    def get_provider_api_key(self, provider: str) -> str | None:
+        normalized_provider = provider.strip().lower().replace("-", "_")
+        configured_keys = {
+            "gemini": self.gemini_api_key,
+            "google": self.gemini_api_key,
+            "openai": self.openai_api_key,
+            "jina": self.jina_api_key,
+            "deepseek": self.deepseek_api_key,
+            "kimi": self.kimi_api_key,
+            "minimax": self.minimax_api_key,
+            "custom": self.litagent_embedding_api_key,
+            "openai_compatible": self.litagent_embedding_api_key,
+        }
+        api_key = configured_keys.get(normalized_provider)
+        if api_key:
+            return api_key
+
+        env_name = f"{normalized_provider.upper()}_API_KEY"
+        return os.getenv(env_name)
 
 
 @lru_cache

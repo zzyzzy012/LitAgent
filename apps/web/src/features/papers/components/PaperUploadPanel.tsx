@@ -4,6 +4,7 @@ import { ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
+  Database,
   FileSearch,
   FileText,
   FolderOpen,
@@ -31,7 +32,10 @@ import {
   parsePaper,
   uploadPapers,
 } from "../services/paperService";
+import { buildPaperEmbeddings } from "../services/retrievalService";
+import { RetrievalQueryPanel } from "./RetrievalQueryPanel";
 import type { Paper, PaperChunkListResponse, PaperParseResult, PaperUploadFailure } from "../types/paper";
+import type { EmbeddingProviderConfig } from "../types/retrieval";
 
 const acceptedExtensions = [".pdf", ".doc", ".docx", ".txt", ".md", ".csv", ".xls", ".xlsx"];
 
@@ -45,8 +49,16 @@ export function PaperUploadPanel() {
   const [failures, setFailures] = useState<PaperUploadFailure[]>([]);
   const [parsingPaperIds, setParsingPaperIds] = useState<Set<string>>(() => new Set());
   const [chunkingPaperIds, setChunkingPaperIds] = useState<Set<string>>(() => new Set());
+  const [embeddingPaperIds, setEmbeddingPaperIds] = useState<Set<string>>(() => new Set());
   const [parseResults, setParseResults] = useState<Record<string, PaperParseResult>>({});
   const [chunkResults, setChunkResults] = useState<Record<string, PaperChunkListResponse>>({});
+  const [embeddingProviderConfig, setEmbeddingProviderConfig] = useState<EmbeddingProviderConfig>({
+    provider: "gemini",
+    model: "gemini/gemini-embedding-001",
+    baseUrl: "",
+    dimension: 768,
+    timeoutSeconds: 30,
+  });
 
   const acceptValue = useMemo(() => acceptedExtensions.join(","), []);
 
@@ -194,6 +206,29 @@ export function PaperUploadPanel() {
     }
   }
 
+  async function handleBuildEmbeddings(paper: Paper) {
+    setEmbeddingPaperIds((currentIds) => new Set(currentIds).add(paper.id));
+    setError(null);
+    setMessage(null);
+
+    try {
+      const embeddingResult = await buildPaperEmbeddings(paper.id, {
+        providerConfig: embeddingProviderConfig,
+      });
+      setMessage(
+        `已完成向量入库：${embeddingResult.embeddedCount} 个片段，模型 ${embeddingResult.embeddingModel}`,
+      );
+    } catch (embeddingError) {
+      setError(embeddingError instanceof Error ? embeddingError.message : "文献向量入库失败");
+    } finally {
+      setEmbeddingPaperIds((currentIds) => {
+        const nextIds = new Set(currentIds);
+        nextIds.delete(paper.id);
+        return nextIds;
+      });
+    }
+  }
+
   return (
     <div className="grid gap-5">
       <BlurFade>
@@ -235,6 +270,11 @@ export function PaperUploadPanel() {
           </p>
         </BentoCard>
       </BentoGrid>
+
+      <RetrievalQueryPanel
+        onProviderConfigChange={setEmbeddingProviderConfig}
+        providerConfig={embeddingProviderConfig}
+      />
 
       <div className="grid gap-5 lg:grid-cols-[360px_1fr]">
         <Card className="h-fit overflow-hidden">
@@ -317,10 +357,12 @@ export function PaperUploadPanel() {
                 {papers.map((paper) => (
                   <PaperRow
                     chunkResult={chunkResults[paper.id]}
+                    isEmbedding={embeddingPaperIds.has(paper.id)}
                     isChunking={chunkingPaperIds.has(paper.id)}
                     isParsing={parsingPaperIds.has(paper.id)}
                     key={paper.id}
                     onBuildChunks={handleBuildChunks}
+                    onBuildEmbeddings={handleBuildEmbeddings}
                     onLoadChunks={handleLoadChunks}
                     onLoadParseResult={handleLoadParseResult}
                     onParsePaper={handleParsePaper}
@@ -339,9 +381,11 @@ export function PaperUploadPanel() {
 
 type PaperRowProps = {
   chunkResult?: PaperChunkListResponse;
+  isEmbedding: boolean;
   isChunking: boolean;
   isParsing: boolean;
   onBuildChunks: (paper: Paper) => void;
+  onBuildEmbeddings: (paper: Paper) => void;
   onLoadChunks: (paper: Paper) => void;
   onLoadParseResult: (paper: Paper) => void;
   onParsePaper: (paper: Paper) => void;
@@ -351,9 +395,11 @@ type PaperRowProps = {
 
 function PaperRow({
   chunkResult,
+  isEmbedding,
   isChunking,
   isParsing,
   onBuildChunks,
+  onBuildEmbeddings,
   onLoadChunks,
   onLoadParseResult,
   onParsePaper,
@@ -405,6 +451,15 @@ function PaperRow({
             <Button disabled={!isParsed || paper.chunkCount === 0} onClick={() => void onLoadChunks(paper)} size="sm" variant="outline">
               <ListTree aria-hidden="true" className="h-4 w-4" />
               查看 chunk
+            </Button>
+            <Button
+              disabled={!isParsed || paper.chunkCount === 0 || isEmbedding}
+              onClick={() => void onBuildEmbeddings(paper)}
+              size="sm"
+              variant="outline"
+            >
+              <Database aria-hidden="true" className="h-4 w-4" />
+              {isEmbedding ? "入库中" : "向量入库"}
             </Button>
           </div>
         </div>

@@ -16,6 +16,9 @@ from app.schemas.papers import (
     PaperSectionResponse,
     PaperUploadFailure,
 )
+from app.schemas.retrieval import PaperEmbeddingBuildRequest, PaperEmbeddingBuildResponse
+from app.services.llm.model_provider_service import ModelProviderError, normalize_embedding_provider_config
+from app.services.rag.embedding_service import EmbeddingServiceError, build_paper_embeddings
 from app.services.rag.paper_chunk_service import (
     PaperChunkError,
     list_paper_chunks,
@@ -183,6 +186,43 @@ def get_paper_chunks(
         raise _database_unavailable_error("请确认 PostgreSQL 已启动并已执行解析表迁移") from error
 
 
+@router.post("/{paper_id}/embeddings", response_model=PaperEmbeddingBuildResponse)
+def build_embeddings(
+    paper_id: str,
+    payload: PaperEmbeddingBuildRequest,
+    db: Session = Depends(get_db),
+) -> PaperEmbeddingBuildResponse:
+    try:
+        provider_config = normalize_embedding_provider_config(
+            provider=payload.provider_config.provider,
+            model=payload.provider_config.model,
+            base_url=payload.provider_config.base_url,
+            dimension=payload.provider_config.dimension,
+            timeout_seconds=payload.provider_config.timeout_seconds,
+        )
+        result = build_paper_embeddings(db=db, paper_id=paper_id, provider_config=provider_config)
+        return PaperEmbeddingBuildResponse(
+            paper_id=result.paper_id,
+            embedded_count=result.embedded_count,
+            skipped_count=result.skipped_count,
+            embedding_model=result.embedding_model,
+            embedding_dimension=result.embedding_dimension,
+            model_provider=result.model_provider,
+        )
+    except EmbeddingServiceError as error:
+        raise HTTPException(
+            status_code=_status_code_for_error(error.code),
+            detail={"code": error.code, "message": error.message},
+        ) from error
+    except ModelProviderError as error:
+        raise HTTPException(
+            status_code=_status_code_for_error(error.code),
+            detail={"code": error.code, "message": error.message},
+        ) from error
+    except OperationalError as error:
+        raise _database_unavailable_error("请确认 PostgreSQL 已启动并已执行 embedding 表迁移") from error
+
+
 def _database_unavailable_error(message: str) -> HTTPException:
     return HTTPException(
         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -198,7 +238,16 @@ def _status_code_for_error(code: str) -> int:
         return status.HTTP_404_NOT_FOUND
     if code in {"PAPER_FILE_NOT_FOUND", "PAPER_PARSE_RESULT_NOT_FOUND"}:
         return status.HTTP_404_NOT_FOUND
-    if code in {"FILE_SAVE_FAILED", "PAPER_METADATA_SAVE_FAILED", "PAPER_PARSE_FAILED", "PAPER_CHUNK_FAILED"}:
+    if code == "EMBEDDING_PROVIDER_FAILED":
+        return status.HTTP_502_BAD_GATEWAY
+    if code in {
+        "FILE_SAVE_FAILED",
+        "PAPER_METADATA_SAVE_FAILED",
+        "PAPER_PARSE_FAILED",
+        "PAPER_CHUNK_FAILED",
+        "EMBEDDING_BUILD_FAILED",
+        "EMBEDDING_DIMENSION_MISMATCH",
+    }:
         return status.HTTP_500_INTERNAL_SERVER_ERROR
 
     return status.HTTP_400_BAD_REQUEST
