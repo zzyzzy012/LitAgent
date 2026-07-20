@@ -45,6 +45,11 @@ class PaperBatchUploadResponse(BaseModel):
     failures: list[PaperUploadFailure]
 
 
+class PaperDeleteResponse(BaseModel):
+    paper_id: str
+    deleted: bool
+
+
 class PaperParseResponse(BaseModel):
     paper: PaperResponse
 

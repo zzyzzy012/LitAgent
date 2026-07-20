@@ -38,6 +38,11 @@ export type PaperBatchUploadResponse = {
   failures: PaperUploadFailure[];
 };
 
+export type PaperDeleteResponse = {
+  paperId: string;
+  deleted: boolean;
+};
+
 export type PaperApiResponse = {
   id: string;
   original_filename: string;
@@ -76,6 +81,11 @@ export type PaperUploadFailureApiResponse = {
 export type PaperBatchUploadApiResponse = {
   papers: PaperApiResponse[];
   failures: PaperUploadFailureApiResponse[];
+};
+
+export type PaperDeleteApiResponse = {
+  paper_id: string;
+  deleted: boolean;
 };
 
 export type PaperParseResponse = {

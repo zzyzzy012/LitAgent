@@ -123,7 +123,7 @@ export function LiteratureQaPanel() {
 
         <div className="flex items-start gap-3 rounded-lg border border-border bg-muted/45 px-4 py-3 text-xs leading-5 text-muted-foreground">
           <ShieldCheck aria-hidden="true" className="mt-0.5 h-4 w-4 flex-none text-primary" />
-          API Key 不随业务请求发送；后端会根据设置页默认配置读取 .env 中的密钥。联网搜索只发送 query，不发送整篇 PDF。
+          API Key 不随业务请求发送；后端会根据设置页默认配置读取数据库中的加密密钥。联网搜索只发送 query，不发送整篇 PDF。
         </div>
 
         {error ? (

@@ -10,6 +10,8 @@ import type {
   PaperChunkPreviewApiResponse,
   PaperBatchUploadApiResponse,
   PaperBatchUploadResponse,
+  PaperDeleteApiResponse,
+  PaperDeleteResponse,
   PaperListApiResponse,
   PaperParseApiResponse,
   PaperParseResponse,
@@ -132,6 +134,23 @@ export async function getPaperChunks(paperId: string): Promise<PaperChunkListRes
     total: payload.total,
     limit: payload.limit,
     offset: payload.offset,
+  };
+}
+
+export async function deletePaper(paperId: string): Promise<PaperDeleteResponse> {
+  const response = await fetch(`${apiBaseUrl}/api/papers/${paperId}`, {
+    method: "DELETE",
+  });
+
+  if (!response.ok) {
+    const payload = (await response.json().catch(() => null)) as ApiErrorPayload | null;
+    throw new Error(payload?.detail?.message ?? "资料删除失败");
+  }
+
+  const payload = (await response.json()) as PaperDeleteApiResponse;
+  return {
+    paperId: payload.paper_id,
+    deleted: payload.deleted,
   };
 }
 

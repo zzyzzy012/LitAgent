@@ -9,6 +9,7 @@ from app.schemas.papers import (
     PaperChunkListResponse,
     PaperChunkPreviewResponse,
     PaperChunkResponse,
+    PaperDeleteResponse,
     PaperListResponse,
     PaperParseResponse,
     PaperParseResultResponse,
@@ -30,6 +31,7 @@ from app.services.papers.paper_parse_service import (
     get_parse_result,
     parse_paper,
 )
+from app.services.papers.paper_delete_service import PaperDeleteError, delete_paper
 from app.services.papers.paper_upload_service import (
     PaperUploadError,
     create_paper_from_upload,
@@ -94,6 +96,23 @@ def get_paper_detail(
     try:
         return get_paper(db=db, paper_id=paper_id)
     except PaperUploadError as error:
+        raise HTTPException(
+            status_code=_status_code_for_error(error.code),
+            detail={"code": error.code, "message": error.message},
+        ) from error
+    except OperationalError as error:
+        raise _database_unavailable_error("请确认 PostgreSQL 已启动并已执行 papers 表迁移") from error
+
+
+@router.delete("/{paper_id}", response_model=PaperDeleteResponse)
+def delete_paper_detail(
+    paper_id: str,
+    db: Session = Depends(get_db),
+) -> PaperDeleteResponse:
+    try:
+        deleted_paper_id = delete_paper(db=db, paper_id=paper_id)
+        return PaperDeleteResponse(paper_id=deleted_paper_id, deleted=True)
+    except PaperDeleteError as error:
         raise HTTPException(
             status_code=_status_code_for_error(error.code),
             detail={"code": error.code, "message": error.message},
@@ -245,6 +264,7 @@ def _status_code_for_error(code: str) -> int:
         "PAPER_METADATA_SAVE_FAILED",
         "PAPER_PARSE_FAILED",
         "PAPER_CHUNK_FAILED",
+        "PAPER_DELETE_FAILED",
         "EMBEDDING_BUILD_FAILED",
         "EMBEDDING_DIMENSION_MISMATCH",
     }:

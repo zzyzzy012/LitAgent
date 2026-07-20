@@ -5,38 +5,45 @@ import {
   AlertCircle,
   CheckCircle2,
   Database,
-  FileSearch,
   FileText,
-  FolderOpen,
   ListTree,
-  PlayCircle,
   RefreshCw,
-  Scissors,
-  ShieldCheck,
+  RotateCcw,
+  Search,
+  Trash2,
   Upload,
+  XCircle,
 } from "lucide-react";
-import { AnimatedList } from "@/components/magicui/AnimatedList";
-import { BentoCard, BentoGrid } from "@/components/magicui/BentoGrid";
-import { BlurFade } from "@/components/magicui/BlurFade";
-import { NumberTicker } from "@/components/magicui/NumberTicker";
-import { ProgressiveBlur } from "@/components/magicui/ProgressiveBlur";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader } from "@/components/ui/Card";
-import { Separator } from "@/components/ui/Separator";
 import {
   buildPaperChunks,
+  deletePaper,
   getPaperChunks,
-  getPaperParseResult,
   listPapers,
   parsePaper,
   uploadPapers,
 } from "../services/paperService";
 import { buildPaperEmbeddings } from "../services/retrievalService";
-import { RetrievalQueryPanel } from "./RetrievalQueryPanel";
-import type { Paper, PaperChunkListResponse, PaperParseResult, PaperUploadFailure } from "../types/paper";
+import type { Paper, PaperChunkListResponse, PaperUploadFailure } from "../types/paper";
 
 const acceptedExtensions = [".pdf", ".doc", ".docx", ".txt", ".md", ".csv", ".xls", ".xlsx"];
+type ProcessStatus = "idle" | "processing" | "ready" | "failed" | "skipped";
+type StatusFilter = "all" | "processing" | "ready" | "failed" | "pending" | "archived";
+type TypeFilter = "all" | "pdf" | "other";
+
+type ProcessingState = {
+  status: ProcessStatus;
+  step: string;
+  message?: string;
+};
+
+type PaperStatusInfo = {
+  key: Exclude<StatusFilter, "all">;
+  label: string;
+  badgeVariant: "default" | "muted" | "outline";
+};
 
 export function PaperUploadPanel() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -46,24 +53,92 @@ export function PaperUploadPanel() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [failures, setFailures] = useState<PaperUploadFailure[]>([]);
-  const [parsingPaperIds, setParsingPaperIds] = useState<Set<string>>(() => new Set());
-  const [chunkingPaperIds, setChunkingPaperIds] = useState<Set<string>>(() => new Set());
-  const [embeddingPaperIds, setEmbeddingPaperIds] = useState<Set<string>>(() => new Set());
-  const [parseResults, setParseResults] = useState<Record<string, PaperParseResult>>({});
+  const [processingByPaperId, setProcessingByPaperId] = useState<Record<string, ProcessingState>>({});
   const [chunkResults, setChunkResults] = useState<Record<string, PaperChunkListResponse>>({});
+  const [deletingPaperIds, setDeletingPaperIds] = useState<Set<string>>(() => new Set());
+  const [selectedPaperIds, setSelectedPaperIds] = useState<Set<string>>(() => new Set());
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
+  const [yearFilter, setYearFilter] = useState("all");
   const acceptValue = useMemo(() => acceptedExtensions.join(","), []);
 
   useEffect(() => {
     void refreshPapers();
   }, []);
 
+  const yearOptions = useMemo(() => {
+    const years = papers
+      .map((paper) => paper.publishedYear)
+      .filter((year): year is number => typeof year === "number")
+      .sort((left, right) => right - left);
+
+    return Array.from(new Set(years));
+  }, [papers]);
+
+  const filteredPapers = useMemo(() => {
+    return papers.filter((paper) => {
+      const statusInfo = getPaperStatusInfo(paper, processingByPaperId[paper.id]);
+      const query = searchQuery.trim().toLowerCase();
+      const searchableText = [
+        paper.originalFilename,
+        paper.title,
+        paper.authors?.join(" "),
+        paper.publishedYear?.toString(),
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+
+      if (query && !searchableText.includes(query)) {
+        return false;
+      }
+
+      if (statusFilter !== "all" && statusInfo.key !== statusFilter) {
+        return false;
+      }
+
+      if (typeFilter === "pdf" && !isPdfPaper(paper)) {
+        return false;
+      }
+
+      if (typeFilter === "other" && isPdfPaper(paper)) {
+        return false;
+      }
+
+      if (yearFilter === "unknown" && paper.publishedYear !== null) {
+        return false;
+      }
+
+      if (yearFilter !== "all" && yearFilter !== "unknown" && paper.publishedYear !== Number(yearFilter)) {
+        return false;
+      }
+
+      return true;
+    });
+  }, [papers, processingByPaperId, searchQuery, statusFilter, typeFilter, yearFilter]);
+
+  const selectablePapers = useMemo(
+    () => filteredPapers.filter((paper) => !isPaperProcessing(processingByPaperId[paper.id])),
+    [filteredPapers, processingByPaperId],
+  );
+
+  const selectedPapers = useMemo(
+    () => papers.filter((paper) => selectedPaperIds.has(paper.id)),
+    [papers, selectedPaperIds],
+  );
+
+  const selectedFailedPapers = selectedPapers.filter((paper) => canRetryPaper(paper, processingByPaperId[paper.id]));
+  const allFailedPapers = papers.filter((paper) => canRetryPaper(paper, processingByPaperId[paper.id]));
+  const allVisibleSelected =
+    selectablePapers.length > 0 && selectablePapers.every((paper) => selectedPaperIds.has(paper.id));
+
   async function refreshPapers() {
     setIsLoading(true);
     setError(null);
 
     try {
-      const nextPapers = await listPapers();
-      setPapers(nextPapers);
+      setPapers(await listPapers());
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "资料列表加载失败");
     } finally {
@@ -84,17 +159,16 @@ export function PaperUploadPanel() {
 
     try {
       const result = await uploadPapers(selectedFiles);
-
-      if (result.papers.length > 0) {
-        setPapers((currentPapers) => [...result.papers, ...currentPapers]);
-      }
-
       setFailures(result.failures);
+      setPapers((currentPapers) => [...result.papers, ...currentPapers]);
       setMessage(
         result.failures.length > 0
-          ? `完成 ${result.papers.length} 个，失败 ${result.failures.length} 个`
-          : `已归档 ${result.papers.length} 个文件`,
+          ? `上传完成 ${result.papers.length} 个，失败 ${result.failures.length} 个`
+          : `已上传 ${result.papers.length} 个文件，正在自动处理 PDF`,
       );
+
+      await Promise.all(result.papers.map((paper) => processPaper(paper)));
+      await refreshPapers();
     } catch (uploadError) {
       setError(uploadError instanceof Error ? uploadError.message : "资料上传失败");
     } finally {
@@ -103,83 +177,41 @@ export function PaperUploadPanel() {
     }
   }
 
-  async function handleParsePaper(paper: Paper) {
-    setParsingPaperIds((currentIds) => new Set(currentIds).add(paper.id));
-    setError(null);
-    setMessage(null);
-
-    try {
-      const parseResponse = await parsePaper(paper.id);
-      setPapers((currentPapers) =>
-        currentPapers.map((currentPaper) =>
-          currentPaper.id === parseResponse.paper.id ? parseResponse.paper : currentPaper,
-        ),
-      );
-
-      const parseResult = await getPaperParseResult(paper.id);
-      setParseResults((currentResults) => ({
-        ...currentResults,
-        [paper.id]: parseResult,
-      }));
-      setMessage(`已完成解析：${parseResult.paper.sectionCount} 个章节，${parseResult.paper.chunkCount} 个片段`);
-    } catch (parseError) {
-      setError(parseError instanceof Error ? parseError.message : "资料解析失败");
-      await refreshPapers();
-    } finally {
-      setParsingPaperIds((currentIds) => {
-        const nextIds = new Set(currentIds);
-        nextIds.delete(paper.id);
-        return nextIds;
+  async function processPaper(paper: Paper) {
+    if (!isPdfPaper(paper)) {
+      updateProcessingState(paper.id, {
+        status: "skipped",
+        step: "已归档",
+        message: "当前阶段仅 PDF 会自动解析和入库，其他格式先作为资料文件保存。",
       });
+      return;
     }
-  }
 
-  async function handleLoadParseResult(paper: Paper) {
-    setError(null);
+    updateProcessingState(paper.id, { status: "processing", step: "解析 PDF" });
 
     try {
-      const parseResult = await getPaperParseResult(paper.id);
-      setParseResults((currentResults) => ({
-        ...currentResults,
-        [paper.id]: parseResult,
-      }));
-    } catch (parseError) {
-      setError(parseError instanceof Error ? parseError.message : "解析结果加载失败");
-    }
-  }
+      const parseResult = await parsePaper(paper.id);
+      setPapers((currentPapers) => replacePaper(currentPapers, parseResult.paper));
 
-  async function handleBuildChunks(paper: Paper) {
-    setChunkingPaperIds((currentIds) => new Set(currentIds).add(paper.id));
-    setError(null);
-    setMessage(null);
+      updateProcessingState(paper.id, { status: "processing", step: "切分片段" });
+      const chunkResult = await buildPaperChunks(paper.id);
+      setPapers((currentPapers) => replacePaper(currentPapers, chunkResult.paper));
 
-    try {
-      const chunkResponse = await buildPaperChunks(paper.id);
-      setPapers((currentPapers) =>
-        currentPapers.map((currentPaper) =>
-          currentPaper.id === chunkResponse.paper.id ? chunkResponse.paper : currentPaper,
-        ),
-      );
-      setChunkResults((currentResults) => ({
-        ...currentResults,
-        [paper.id]: {
-          paper: chunkResponse.paper,
-          chunks: chunkResponse.chunks,
-          total: chunkResponse.total,
-          limit: chunkResponse.chunks.length,
-          offset: 0,
-        },
-      }));
-      setMessage(`已完成切分：${chunkResponse.total} 个 RAG 片段`);
-    } catch (chunkError) {
-      setError(chunkError instanceof Error ? chunkError.message : "文档切分失败");
-      await refreshPapers();
-    } finally {
-      setChunkingPaperIds((currentIds) => {
-        const nextIds = new Set(currentIds);
-        nextIds.delete(paper.id);
-        return nextIds;
+      updateProcessingState(paper.id, { status: "processing", step: "向量入库" });
+      await buildPaperEmbeddings(paper.id, { configId: null });
+
+      updateProcessingState(paper.id, {
+        status: "ready",
+        step: "可提问",
+        message: "已完成解析、切分和向量入库。",
       });
+    } catch (processError) {
+      updateProcessingState(paper.id, {
+        status: "failed",
+        step: "处理失败",
+        message: processError instanceof Error ? processError.message : "资料自动处理失败",
+      });
+      await refreshPapers();
     }
   }
 
@@ -193,350 +225,508 @@ export function PaperUploadPanel() {
         [paper.id]: chunkResult,
       }));
     } catch (chunkError) {
-      setError(chunkError instanceof Error ? chunkError.message : "文档片段加载失败");
+      setError(chunkError instanceof Error ? chunkError.message : "资料分片加载失败");
     }
   }
 
-  async function handleBuildEmbeddings(paper: Paper) {
-    setEmbeddingPaperIds((currentIds) => new Set(currentIds).add(paper.id));
+  async function handleRetryPapers(papersToRetry: Paper[]) {
+    const retryablePapers = papersToRetry.filter((paper) => canRetryPaper(paper, processingByPaperId[paper.id]));
+    if (retryablePapers.length === 0) {
+      return;
+    }
+
+    setMessage(`正在重试 ${retryablePapers.length} 个失败文件`);
+    setError(null);
+    await Promise.all(retryablePapers.map((paper) => processPaper(paper)));
+    await refreshPapers();
+    setMessage(`已完成 ${retryablePapers.length} 个文件的重试处理`);
+  }
+
+  async function handleDeletePapers(papersToDelete: Paper[]) {
+    const deletablePapers = papersToDelete.filter((paper) => !isPaperProcessing(processingByPaperId[paper.id]));
+    if (deletablePapers.length === 0) {
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `确定删除 ${deletablePapers.length} 个资料文件吗？这会同时删除分片和向量数据。`,
+    );
+    if (!confirmed) {
+      return;
+    }
+
+    setDeletingPaperIds((currentIds) => {
+      const nextIds = new Set(currentIds);
+      deletablePapers.forEach((paper) => nextIds.add(paper.id));
+      return nextIds;
+    });
     setError(null);
     setMessage(null);
 
     try {
-      const embeddingResult = await buildPaperEmbeddings(paper.id, {
-        configId: null,
-      });
-      setMessage(
-        `已完成向量入库：${embeddingResult.embeddedCount} 个片段，模型 ${embeddingResult.embeddingModel}`,
-      );
-    } catch (embeddingError) {
-      setError(embeddingError instanceof Error ? embeddingError.message : "文献向量入库失败");
-    } finally {
-      setEmbeddingPaperIds((currentIds) => {
+      for (const paper of deletablePapers) {
+        await deletePaper(paper.id);
+      }
+
+      const deletedIds = new Set(deletablePapers.map((paper) => paper.id));
+      setPapers((currentPapers) => currentPapers.filter((paper) => !deletedIds.has(paper.id)));
+      setSelectedPaperIds((currentIds) => {
         const nextIds = new Set(currentIds);
-        nextIds.delete(paper.id);
+        deletedIds.forEach((paperId) => nextIds.delete(paperId));
+        return nextIds;
+      });
+      setChunkResults((currentResults) => {
+        const nextResults = { ...currentResults };
+        deletedIds.forEach((paperId) => {
+          delete nextResults[paperId];
+        });
+        return nextResults;
+      });
+      setMessage(`已删除 ${deletablePapers.length} 个资料文件`);
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : "资料删除失败");
+      await refreshPapers();
+    } finally {
+      setDeletingPaperIds((currentIds) => {
+        const nextIds = new Set(currentIds);
+        deletablePapers.forEach((paper) => nextIds.delete(paper.id));
         return nextIds;
       });
     }
   }
 
+  function updateProcessingState(paperId: string, state: ProcessingState) {
+    setProcessingByPaperId((currentStates) => ({
+      ...currentStates,
+      [paperId]: state,
+    }));
+  }
+
+  function togglePaperSelection(paperId: string, checked: boolean) {
+    setSelectedPaperIds((currentIds) => {
+      const nextIds = new Set(currentIds);
+      if (checked) {
+        nextIds.add(paperId);
+      } else {
+        nextIds.delete(paperId);
+      }
+      return nextIds;
+    });
+  }
+
+  function toggleAllVisibleSelection(checked: boolean) {
+    setSelectedPaperIds((currentIds) => {
+      const nextIds = new Set(currentIds);
+      selectablePapers.forEach((paper) => {
+        if (checked) {
+          nextIds.add(paper.id);
+        } else {
+          nextIds.delete(paper.id);
+        }
+      });
+      return nextIds;
+    });
+  }
+
+  function clearFilters() {
+    setSearchQuery("");
+    setStatusFilter("all");
+    setTypeFilter("all");
+    setYearFilter("all");
+  }
+
   return (
     <div className="grid gap-5">
-      <BlurFade>
-        <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <Badge variant="muted">Papers</Badge>
+          <h1 className="mt-4 text-3xl font-semibold tracking-normal text-foreground sm:text-5xl">资料库</h1>
+          <p className="mt-3 max-w-3xl text-sm leading-7 text-muted-foreground">
+            这里专门管理上传资料。PDF 上传后会自动解析、切分并写入向量库，完成后即可回到首页向资料库提问。
+          </p>
+        </div>
+        <Button disabled={isLoading || isUploading} onClick={() => void refreshPapers()} variant="outline">
+          <RefreshCw aria-hidden="true" className="h-4 w-4" />
+          刷新
+        </Button>
+      </section>
+
+      <Card className="overflow-hidden">
+        <CardHeader className="flex-row items-center justify-between">
           <div>
-            <Badge variant="muted">Papers</Badge>
-            <h1 className="mt-4 text-3xl font-semibold tracking-normal text-foreground sm:text-5xl">资料库</h1>
-            <p className="mt-3 max-w-2xl text-sm leading-7 text-muted-foreground">
-              把论文、课程资料和研究笔记整理成可追踪的来源记录，并在上传后拆解为章节与片段。
-            </p>
+            <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Import</p>
+            <h2 className="mt-2 text-xl font-semibold text-foreground">批量上传资料</h2>
           </div>
-          <Button disabled={isLoading || isUploading} onClick={() => void refreshPapers()} variant="outline">
-            <RefreshCw aria-hidden="true" className="h-4 w-4" />
-            刷新
-          </Button>
-        </section>
-      </BlurFade>
-
-      <BentoGrid>
-        <BentoCard className="lg:col-span-2">
-          <FolderOpen aria-hidden="true" className="h-5 w-5 text-primary" />
-          <p className="mt-8 text-4xl font-semibold text-foreground">
-            <NumberTicker value={papers.length} />
-          </p>
-          <p className="mt-2 text-sm text-muted-foreground">已归档资料</p>
-        </BentoCard>
-
-        <BentoCard className="lg:col-span-2">
-          <FileSearch aria-hidden="true" className="h-5 w-5 text-primary" />
-          <p className="mt-8 text-lg font-semibold text-foreground">PDF 拆解</p>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">保留页码、章节和 chunk 来源，暂不调用外部模型。</p>
-        </BentoCard>
-
-        <BentoCard className="lg:col-span-2">
-          <ShieldCheck aria-hidden="true" className="h-5 w-5 text-primary" />
-          <p className="mt-8 text-lg font-semibold text-foreground">本地保存</p>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">
-            API 只返回相对来源标识，不暴露本地绝对路径。
-          </p>
-        </BentoCard>
-      </BentoGrid>
-
-      <RetrievalQueryPanel />
-
-      <div className="grid gap-5 lg:grid-cols-[360px_1fr]">
-        <Card className="h-fit overflow-hidden">
-          <CardHeader>
-            <div className="flex items-center justify-between gap-4">
-              <div>
-                <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Import</p>
-                <h2 className="mt-2 text-xl font-semibold text-foreground">导入资料</h2>
-              </div>
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary text-primary-foreground">
-                <Upload aria-hidden="true" className="h-5 w-5" />
-              </div>
+          <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+            <Upload aria-hidden="true" className="h-5 w-5" />
+          </div>
+        </CardHeader>
+        <CardContent>
+          <input
+            accept={acceptValue}
+            className="hidden"
+            multiple
+            onChange={handleFileChange}
+            ref={fileInputRef}
+            type="file"
+          />
+          <button
+            className="flex min-h-[220px] w-full flex-col items-center justify-center rounded-lg border border-dashed border-border bg-muted/45 p-8 text-center transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-70"
+            disabled={isUploading}
+            onClick={() => fileInputRef.current?.click()}
+            type="button"
+          >
+            <div className="flex h-14 w-14 items-center justify-center rounded-lg bg-card text-primary shadow-soft">
+              <Upload aria-hidden="true" className="h-6 w-6" />
             </div>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <input
-              accept={acceptValue}
-              className="hidden"
-              multiple
-              onChange={handleFileChange}
-              ref={fileInputRef}
-              type="file"
-            />
-            <button
-              className="group relative flex min-h-[210px] w-full flex-col items-center justify-center overflow-hidden rounded-xl border border-dashed border-border bg-muted/55 p-6 text-center transition hover:bg-muted"
-              disabled={isUploading}
-              onClick={() => fileInputRef.current?.click()}
-              type="button"
-            >
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-card text-primary shadow-soft transition group-hover:-translate-y-0.5">
-                <Upload aria-hidden="true" className="h-5 w-5" />
-              </div>
-              <p className="mt-4 text-sm font-medium text-foreground">
-                {isUploading ? "正在上传..." : "选择或批量拖入文件"}
-              </p>
-              <p className="mt-2 max-w-[240px] text-xs leading-5 text-muted-foreground">
-                单个文件最大 50 MB。上传后只保存文件和元信息，不自动发送到外部模型。
-              </p>
-              <ProgressiveBlur className="from-muted" />
-            </button>
+            <p className="mt-4 text-base font-medium text-foreground">
+              {isUploading ? "正在上传并处理..." : "选择或批量拖入文件"}
+            </p>
+            <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
+              单个文件最大 50 MB。PDF 会自动完成解析、切分和向量入库；Word、TXT、表格类文件先归档管理。
+            </p>
+          </button>
+        </CardContent>
+      </Card>
 
-            <Separator />
+      {message ? <StatusMessage icon="success" message={message} /> : null}
+      {error ? <StatusMessage icon="error" message={error} /> : null}
+      {failures.length > 0 ? <FailureList failures={failures} /> : null}
 
-            <div className="space-y-2 text-sm text-muted-foreground">
-              <p>支持格式：PDF、Word、TXT、MD、CSV、Excel</p>
-              <p>解析能力：本阶段仅支持 PDF，并保留页码、章节、片段质量。</p>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="min-h-[560px]">
-          <CardHeader className="flex-row items-center justify-between">
+      <Card className="min-h-[520px]">
+        <CardHeader className="gap-4">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div>
               <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Archive</p>
-              <h2 className="mt-2 text-xl font-semibold text-foreground">最近资料</h2>
+              <h2 className="mt-2 text-xl font-semibold text-foreground">资料文件</h2>
             </div>
-            <Badge variant="outline">{papers.length} files</Badge>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {message ? <StatusMessage icon="success" message={message} /> : null}
-            {error ? <StatusMessage icon="error" message={error} /> : null}
-            {failures.length > 0 ? <FailureList failures={failures} /> : null}
+            <div className="flex flex-wrap gap-2">
+              <Badge variant="outline">{papers.length} files</Badge>
+              <Badge variant={allFailedPapers.length > 0 ? "muted" : "outline"}>{allFailedPapers.length} failed</Badge>
+            </div>
+          </div>
 
-            {isLoading ? (
-              <div className="rounded-xl bg-muted p-5 text-sm text-muted-foreground">正在加载资料列表...</div>
-            ) : null}
+          <div className="grid gap-3 xl:grid-cols-[minmax(260px,1fr)_170px_150px_150px_auto]">
+            <label className="flex h-10 items-center gap-2 rounded-md border border-border bg-background px-3 text-sm text-muted-foreground">
+              <Search aria-hidden="true" className="h-4 w-4" />
+              <input
+                className="min-w-0 flex-1 bg-transparent text-foreground outline-none placeholder:text-muted-foreground"
+                onChange={(event) => setSearchQuery(event.target.value)}
+                placeholder="按标题、作者、年份或文件名搜索"
+                value={searchQuery}
+              />
+            </label>
+            <select
+              className="h-10 rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none"
+              onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}
+              value={statusFilter}
+            >
+              <option value="all">全部状态</option>
+              <option value="processing">处理中</option>
+              <option value="ready">可提问</option>
+              <option value="failed">处理失败</option>
+              <option value="pending">待处理</option>
+              <option value="archived">已归档</option>
+            </select>
+            <select
+              className="h-10 rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none"
+              onChange={(event) => setTypeFilter(event.target.value as TypeFilter)}
+              value={typeFilter}
+            >
+              <option value="all">全部类型</option>
+              <option value="pdf">PDF</option>
+              <option value="other">其他格式</option>
+            </select>
+            <select
+              className="h-10 rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none"
+              onChange={(event) => setYearFilter(event.target.value)}
+              value={yearFilter}
+            >
+              <option value="all">全部年份</option>
+              {yearOptions.map((year) => (
+                <option key={year} value={year}>
+                  {year}
+                </option>
+              ))}
+              <option value="unknown">年份未知</option>
+            </select>
+            <Button onClick={clearFilters} type="button" variant="outline">
+              <XCircle aria-hidden="true" className="h-4 w-4" />
+              清空
+            </Button>
+          </div>
 
-            {!isLoading && papers.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-border bg-muted/50 p-10">
-                <FileText aria-hidden="true" className="h-8 w-8 text-primary" />
-                <p className="mt-4 text-sm font-medium text-foreground">还没有上传资料</p>
-                <p className="mt-2 max-w-xl text-sm leading-6 text-muted-foreground">
-                  上传后会在这里显示资料列表。PDF 可继续解析为可追踪的章节和 chunk。
-                </p>
+          <BulkActionBar
+            allFailedCount={allFailedPapers.length}
+            onDeleteSelected={() => void handleDeletePapers(selectedPapers)}
+            onRetryAllFailed={() => void handleRetryPapers(allFailedPapers)}
+            onRetrySelected={() => void handleRetryPapers(selectedFailedPapers)}
+            selectedCount={selectedPapers.length}
+            selectedFailedCount={selectedFailedPapers.length}
+          />
+        </CardHeader>
+
+        <CardContent className="space-y-4">
+          {isLoading ? (
+            <div className="rounded-lg bg-muted p-5 text-sm text-muted-foreground">正在加载资料列表...</div>
+          ) : null}
+
+          {!isLoading && papers.length === 0 ? <EmptyState /> : null}
+
+          {!isLoading && papers.length > 0 ? (
+            <div className="overflow-hidden rounded-lg border border-border">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[980px] border-collapse text-sm">
+                  <thead className="bg-muted/70 text-left text-xs uppercase tracking-[0.14em] text-muted-foreground">
+                    <tr>
+                      <th className="w-12 px-4 py-3">
+                        <input
+                          aria-label="选择当前筛选结果"
+                          checked={allVisibleSelected}
+                          disabled={selectablePapers.length === 0}
+                          onChange={(event) => toggleAllVisibleSelection(event.target.checked)}
+                          type="checkbox"
+                        />
+                      </th>
+                      <th className="px-4 py-3">资料</th>
+                      <th className="px-4 py-3">作者</th>
+                      <th className="px-4 py-3">年份</th>
+                      <th className="px-4 py-3">状态</th>
+                      <th className="px-4 py-3">分片</th>
+                      <th className="px-4 py-3">上传时间</th>
+                      <th className="px-4 py-3 text-right">操作</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border bg-background/60">
+                    {filteredPapers.map((paper) => (
+                      <PaperTableRow
+                        chunkResult={chunkResults[paper.id]}
+                        isDeleting={deletingPaperIds.has(paper.id)}
+                        isSelected={selectedPaperIds.has(paper.id)}
+                        key={paper.id}
+                        onDelete={(paperToDelete) => void handleDeletePapers([paperToDelete])}
+                        onLoadChunks={(paperToLoad) => void handleLoadChunks(paperToLoad)}
+                        onRetry={(paperToRetry) => void handleRetryPapers([paperToRetry])}
+                        onToggleSelected={togglePaperSelection}
+                        paper={paper}
+                        processingState={processingByPaperId[paper.id]}
+                      />
+                    ))}
+                  </tbody>
+                </table>
               </div>
-            ) : null}
 
-            {papers.length > 0 ? (
-              <AnimatedList className="gap-3">
-                {papers.map((paper) => (
-                  <PaperRow
-                    chunkResult={chunkResults[paper.id]}
-                    isEmbedding={embeddingPaperIds.has(paper.id)}
-                    isChunking={chunkingPaperIds.has(paper.id)}
-                    isParsing={parsingPaperIds.has(paper.id)}
-                    key={paper.id}
-                    onBuildChunks={handleBuildChunks}
-                    onBuildEmbeddings={handleBuildEmbeddings}
-                    onLoadChunks={handleLoadChunks}
-                    onLoadParseResult={handleLoadParseResult}
-                    onParsePaper={handleParsePaper}
-                    paper={paper}
-                    parseResult={parseResults[paper.id]}
-                  />
-                ))}
-              </AnimatedList>
-            ) : null}
-          </CardContent>
-        </Card>
-      </div>
+              {filteredPapers.length === 0 ? (
+                <div className="border-t border-border bg-muted/35 p-8 text-sm text-muted-foreground">
+                  没有匹配当前筛选条件的资料。
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </CardContent>
+      </Card>
     </div>
   );
 }
 
-type PaperRowProps = {
-  chunkResult?: PaperChunkListResponse;
-  isEmbedding: boolean;
-  isChunking: boolean;
-  isParsing: boolean;
-  onBuildChunks: (paper: Paper) => void;
-  onBuildEmbeddings: (paper: Paper) => void;
-  onLoadChunks: (paper: Paper) => void;
-  onLoadParseResult: (paper: Paper) => void;
-  onParsePaper: (paper: Paper) => void;
-  paper: Paper;
-  parseResult?: PaperParseResult;
+type BulkActionBarProps = {
+  allFailedCount: number;
+  onDeleteSelected: () => void;
+  onRetryAllFailed: () => void;
+  onRetrySelected: () => void;
+  selectedCount: number;
+  selectedFailedCount: number;
 };
 
-function PaperRow({
-  chunkResult,
-  isEmbedding,
-  isChunking,
-  isParsing,
-  onBuildChunks,
-  onBuildEmbeddings,
-  onLoadChunks,
-  onLoadParseResult,
-  onParsePaper,
-  paper,
-  parseResult,
-}: PaperRowProps) {
-  const canParse = paper.fileExtension.toLowerCase() === "pdf";
-  const isParsed = paper.parseStatus === "parsed";
+function BulkActionBar({
+  allFailedCount,
+  onDeleteSelected,
+  onRetryAllFailed,
+  onRetrySelected,
+  selectedCount,
+  selectedFailedCount,
+}: BulkActionBarProps) {
+  if (selectedCount === 0 && allFailedCount === 0) {
+    return null;
+  }
 
   return (
-    <article className="rounded-xl border border-border bg-background/70 p-4 transition hover:bg-muted/40">
-      <div className="grid gap-4 sm:grid-cols-[1fr_auto]">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <FileText aria-hidden="true" className="h-4 w-4 flex-none text-primary" />
-            <h3 className="truncate text-sm font-semibold text-foreground">{paper.originalFilename}</h3>
+    <div className="flex flex-col gap-3 rounded-lg border border-border bg-muted/35 p-3 md:flex-row md:items-center md:justify-between">
+      <p className="text-sm text-muted-foreground">
+        已选择 <span className="font-medium text-foreground">{selectedCount}</span> 个资料
+        {selectedFailedCount > 0 ? `，其中 ${selectedFailedCount} 个可重试` : ""}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button disabled={selectedFailedCount === 0} onClick={onRetrySelected} size="sm" type="button" variant="outline">
+          <RotateCcw aria-hidden="true" className="h-4 w-4" />
+          重试选中失败项
+        </Button>
+        <Button disabled={allFailedCount === 0} onClick={onRetryAllFailed} size="sm" type="button" variant="outline">
+          <RotateCcw aria-hidden="true" className="h-4 w-4" />
+          重试全部失败项
+        </Button>
+        <Button disabled={selectedCount === 0} onClick={onDeleteSelected} size="sm" type="button" variant="outline">
+          <Trash2 aria-hidden="true" className="h-4 w-4" />
+          删除选中
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+type PaperTableRowProps = {
+  chunkResult?: PaperChunkListResponse;
+  isDeleting: boolean;
+  isSelected: boolean;
+  onDelete: (paper: Paper) => void;
+  onLoadChunks: (paper: Paper) => void;
+  onRetry: (paper: Paper) => void;
+  onToggleSelected: (paperId: string, checked: boolean) => void;
+  paper: Paper;
+  processingState?: ProcessingState;
+};
+
+function PaperTableRow({
+  chunkResult,
+  isDeleting,
+  isSelected,
+  onDelete,
+  onLoadChunks,
+  onRetry,
+  onToggleSelected,
+  paper,
+  processingState,
+}: PaperTableRowProps) {
+  const isProcessing = isPaperProcessing(processingState);
+  const isRetryable = canRetryPaper(paper, processingState);
+  const canViewChunks = paper.chunkCount > 0;
+  const statusInfo = getPaperStatusInfo(paper, processingState);
+  const displayTitle = paper.title || paper.originalFilename;
+
+  return (
+    <>
+      <tr className="align-top transition hover:bg-muted/30">
+        <td className="px-4 py-4">
+          <input
+            aria-label={`选择 ${paper.originalFilename}`}
+            checked={isSelected}
+            disabled={isProcessing}
+            onChange={(event) => onToggleSelected(paper.id, event.target.checked)}
+            type="checkbox"
+          />
+        </td>
+        <td className="max-w-[300px] px-4 py-4">
+          <div className="flex items-start gap-2">
+            <FileText aria-hidden="true" className="mt-0.5 h-4 w-4 flex-none text-primary" />
+            <div className="min-w-0">
+              <p className="line-clamp-2 font-medium text-foreground">{displayTitle}</p>
+              <p className="mt-1 truncate text-xs text-muted-foreground">{paper.originalFilename}</p>
+              {processingState?.message || paper.parseErrorMessage ? (
+                <p className="mt-2 line-clamp-2 text-xs text-muted-foreground">
+                  {processingState?.message ?? `${paper.parseErrorCode} / ${paper.parseErrorMessage}`}
+                </p>
+              ) : null}
+            </div>
           </div>
-          <p className="mt-2 text-xs uppercase tracking-[0.14em] text-muted-foreground">
-            {paper.fileExtension.toUpperCase()} / {formatBytes(paper.sizeBytes)} / {paper.mimeType}
-          </p>
-          <p className="mt-1 truncate text-xs text-muted-foreground">来源标识：{paper.storageKey}</p>
-        </div>
-        <div className="flex flex-col gap-2 text-left text-xs text-muted-foreground sm:items-end sm:text-right">
-          <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-            <Badge className="w-fit" variant="muted">
-              {parseStatusLabel(paper.parseStatus)}
+        </td>
+        <td className="max-w-[180px] px-4 py-4 text-muted-foreground">
+          <span className="line-clamp-2">{formatAuthors(paper.authors)}</span>
+        </td>
+        <td className="px-4 py-4 text-muted-foreground">{paper.publishedYear ?? "未知"}</td>
+        <td className="px-4 py-4">
+          <Badge variant={statusInfo.badgeVariant}>{statusInfo.label}</Badge>
+          {paper.parseQuality ? (
+            <Badge className="mt-2" variant="outline">
+              {paper.parseQuality}
             </Badge>
-            {paper.parseQuality ? <Badge variant="outline">{paper.parseQuality}</Badge> : null}
-          </div>
-          <span>{formatDate(paper.createdAt)}</span>
-          <div className="flex flex-wrap gap-2 sm:justify-end">
+          ) : null}
+        </td>
+        <td className="px-4 py-4 text-muted-foreground">
+          <span className="font-medium text-foreground">{paper.chunkCount}</span>
+          <span className="ml-1">chunks</span>
+        </td>
+        <td className="px-4 py-4 text-muted-foreground">{formatDate(paper.createdAt)}</td>
+        <td className="px-4 py-4">
+          <div className="flex justify-end gap-2">
             <Button
-              disabled={!canParse || isParsing}
-              onClick={() => void onParsePaper(paper)}
-              size="sm"
-              variant={isParsed ? "outline" : "primary"}
-            >
-              <PlayCircle aria-hidden="true" className="h-4 w-4" />
-              {isParsing ? "解析中" : isParsed ? "重新解析" : "解析"}
-            </Button>
-            <Button disabled={!isParsed} onClick={() => void onLoadParseResult(paper)} size="sm" variant="outline">
-              <FileSearch aria-hidden="true" className="h-4 w-4" />
-              查看结果
-            </Button>
-            <Button disabled={!isParsed || isChunking} onClick={() => void onBuildChunks(paper)} size="sm" variant="outline">
-              <Scissors aria-hidden="true" className="h-4 w-4" />
-              {isChunking ? "切分中" : "切分"}
-            </Button>
-            <Button disabled={!isParsed || paper.chunkCount === 0} onClick={() => void onLoadChunks(paper)} size="sm" variant="outline">
-              <ListTree aria-hidden="true" className="h-4 w-4" />
-              查看 chunk
-            </Button>
-            <Button
-              disabled={!isParsed || paper.chunkCount === 0 || isEmbedding}
-              onClick={() => void onBuildEmbeddings(paper)}
-              size="sm"
+              aria-label="查看分片"
+              disabled={!canViewChunks || isProcessing}
+              onClick={() => onLoadChunks(paper)}
+              size="icon"
+              type="button"
               variant="outline"
             >
-              <Database aria-hidden="true" className="h-4 w-4" />
-              {isEmbedding ? "入库中" : "向量入库"}
+              <ListTree aria-hidden="true" className="h-4 w-4" />
+            </Button>
+            <Button
+              aria-label="重试处理"
+              disabled={!isRetryable}
+              onClick={() => onRetry(paper)}
+              size="icon"
+              type="button"
+              variant="outline"
+            >
+              <RotateCcw aria-hidden="true" className="h-4 w-4" />
+            </Button>
+            <Button
+              aria-label="删除资料"
+              disabled={isDeleting || isProcessing}
+              onClick={() => onDelete(paper)}
+              size="icon"
+              type="button"
+              variant="outline"
+            >
+              <Trash2 aria-hidden="true" className="h-4 w-4" />
             </Button>
           </div>
-        </div>
-      </div>
-
-      <div className="mt-4 grid gap-3 rounded-lg bg-muted/45 p-3 text-xs text-muted-foreground sm:grid-cols-3">
-        <ParseMetric label="章节" value={paper.sectionCount} />
-        <ParseMetric label="片段" value={paper.chunkCount} />
-        <ParseMetric label="解析时间" value={paper.parsedAt ? formatDate(paper.parsedAt) : "未解析"} />
-      </div>
-
-      {paper.parseErrorMessage ? (
-        <p className="mt-3 rounded-lg border border-border bg-card px-3 py-2 text-xs text-muted-foreground">
-          {paper.parseErrorCode} / {paper.parseErrorMessage}
-        </p>
+        </td>
+      </tr>
+      {chunkResult ? (
+        <tr>
+          <td className="bg-muted/20 px-4 py-4" colSpan={8}>
+            <ChunkResultPreview chunkResult={chunkResult} />
+          </td>
+        </tr>
       ) : null}
-
-      {parseResult ? <ParseResultPreview parseResult={parseResult} /> : null}
-      {chunkResult ? <ChunkResultPreview chunkResult={chunkResult} /> : null}
-    </article>
-  );
-}
-
-function ParseMetric({ label, value }: { label: string; value: number | string }) {
-  return (
-    <div>
-      <p className="text-[11px] uppercase tracking-[0.16em] text-muted-foreground">{label}</p>
-      <p className="mt-1 text-sm font-medium text-foreground">{value}</p>
-    </div>
-  );
-}
-
-function ParseResultPreview({ parseResult }: { parseResult: PaperParseResult }) {
-  return (
-    <div className="mt-4 space-y-3 rounded-lg border border-border bg-card p-3">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <ListTree aria-hidden="true" className="h-4 w-4 text-primary" />
-          <p className="text-sm font-medium text-foreground">解析预览</p>
-        </div>
-        <Badge variant="outline">{parseResult.chunks.length} preview chunks</Badge>
-      </div>
-      <div className="grid gap-2 sm:grid-cols-2">
-        {parseResult.sections.slice(0, 4).map((section) => (
-          <div className="rounded-lg bg-muted/55 px-3 py-2" key={section.id}>
-            <p className="truncate text-xs font-medium text-foreground">{section.title}</p>
-            <p className="mt-1 text-[11px] text-muted-foreground">
-              页码 {formatPageRange(section.sourcePageStart, section.sourcePageEnd)}
-            </p>
-          </div>
-        ))}
-      </div>
-      {parseResult.chunks.slice(0, 2).map((chunk) => (
-        <div className="rounded-lg bg-muted/45 px-3 py-2" key={chunk.id}>
-          <p className="text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
-            Chunk {chunk.chunkIndex + 1} / 页码 {formatPageRange(chunk.sourcePageStart, chunk.sourcePageEnd)}
-          </p>
-          <p className="mt-2 line-clamp-3 text-xs leading-5 text-foreground">{chunk.chunkText}</p>
-        </div>
-      ))}
-    </div>
+    </>
   );
 }
 
 function ChunkResultPreview({ chunkResult }: { chunkResult: PaperChunkListResponse }) {
   return (
-    <div className="mt-4 space-y-3 rounded-lg border border-border bg-card p-3">
+    <div className="space-y-3 rounded-lg border border-border bg-card p-3">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <Scissors aria-hidden="true" className="h-4 w-4 text-primary" />
-          <p className="text-sm font-medium text-foreground">RAG 切分预览</p>
+          <Database aria-hidden="true" className="h-4 w-4 text-primary" />
+          <p className="text-sm font-medium text-foreground">资料分片</p>
         </div>
         <Badge variant="outline">
           {chunkResult.chunks.length}/{chunkResult.total} chunks
         </Badge>
       </div>
-      {chunkResult.chunks.slice(0, 3).map((chunk) => (
+      {chunkResult.chunks.map((chunk) => (
         <div className="rounded-lg bg-muted/45 px-3 py-2" key={chunk.id}>
           <div className="flex flex-wrap items-center gap-2 text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
             <span>Chunk {chunk.chunkIndex + 1}</span>
             <span>页码 {formatPageRange(chunk.sourcePageStart, chunk.sourcePageEnd)}</span>
             <span>{chunk.parseQuality}</span>
           </div>
-          {chunk.sectionTitle ? (
-            <p className="mt-2 truncate text-xs font-medium text-foreground">{chunk.sectionTitle}</p>
-          ) : null}
-          <p className="mt-2 line-clamp-3 text-xs leading-5 text-foreground">{chunk.chunkText}</p>
+          {chunk.sectionTitle ? <p className="mt-2 truncate text-xs font-medium text-foreground">{chunk.sectionTitle}</p> : null}
+          <p className="mt-2 line-clamp-4 text-xs leading-5 text-foreground">{chunk.chunkText}</p>
         </div>
       ))}
+    </div>
+  );
+}
+
+function EmptyState() {
+  return (
+    <div className="rounded-lg border border-dashed border-border bg-muted/50 p-10">
+      <FileText aria-hidden="true" className="h-8 w-8 text-primary" />
+      <p className="mt-4 text-sm font-medium text-foreground">还没有上传资料</p>
+      <p className="mt-2 max-w-xl text-sm leading-6 text-muted-foreground">
+        上传 PDF 后会自动生成可追溯分片和向量数据，上传完成后可回到首页提问。
+      </p>
     </div>
   );
 }
@@ -545,7 +735,7 @@ function StatusMessage({ icon, message }: { icon: "success" | "error"; message: 
   const Icon = icon === "success" ? CheckCircle2 : AlertCircle;
 
   return (
-    <div className="flex items-center gap-3 rounded-xl border border-border bg-muted/50 px-4 py-3 text-sm text-foreground">
+    <div className="flex items-center gap-3 rounded-lg border border-border bg-muted/50 px-4 py-3 text-sm text-foreground">
       <Icon aria-hidden="true" className="h-4 w-4 text-primary" />
       {message}
     </div>
@@ -554,7 +744,7 @@ function StatusMessage({ icon, message }: { icon: "success" | "error"; message: 
 
 function FailureList({ failures }: { failures: PaperUploadFailure[] }) {
   return (
-    <div className="space-y-2 rounded-xl border border-border bg-muted/40 p-3">
+    <div className="space-y-2 rounded-lg border border-border bg-muted/40 p-3">
       {failures.map((failure) => (
         <div className="rounded-lg bg-card px-3 py-2" key={failure.filename}>
           <p className="text-sm font-medium text-foreground">{failure.filename}</p>
@@ -567,16 +757,56 @@ function FailureList({ failures }: { failures: PaperUploadFailure[] }) {
   );
 }
 
-function formatBytes(sizeBytes: number): string {
-  if (sizeBytes < 1024) {
-    return `${sizeBytes} B`;
+function replacePaper(papers: Paper[], nextPaper: Paper): Paper[] {
+  return papers.map((paper) => (paper.id === nextPaper.id ? nextPaper : paper));
+}
+
+function isPdfPaper(paper: Paper): boolean {
+  return paper.fileExtension.toLowerCase() === "pdf";
+}
+
+function isPaperProcessing(processingState?: ProcessingState): boolean {
+  return processingState?.status === "processing";
+}
+
+function canRetryPaper(paper: Paper, processingState?: ProcessingState): boolean {
+  return (
+    isPdfPaper(paper) &&
+    !isPaperProcessing(processingState) &&
+    (processingState?.status === "failed" || paper.parseStatus === "parse_failed")
+  );
+}
+
+function getPaperStatusInfo(paper: Paper, processingState?: ProcessingState): PaperStatusInfo {
+  if (processingState?.status === "processing") {
+    return { key: "processing", label: processingState.step, badgeVariant: "muted" };
   }
 
-  if (sizeBytes < 1024 * 1024) {
-    return `${(sizeBytes / 1024).toFixed(1)} KB`;
+  if (processingState?.status === "failed" || paper.parseStatus === "parse_failed") {
+    return { key: "failed", label: "处理失败", badgeVariant: "muted" };
   }
 
-  return `${(sizeBytes / 1024 / 1024).toFixed(1)} MB`;
+  if (!isPdfPaper(paper) || processingState?.status === "skipped") {
+    return { key: "archived", label: "已归档", badgeVariant: "outline" };
+  }
+
+  if (processingState?.status === "ready" || paper.parseStatus === "parsed") {
+    return { key: "ready", label: "可提问", badgeVariant: "default" };
+  }
+
+  if (paper.parseStatus === "parsing") {
+    return { key: "processing", label: "解析中", badgeVariant: "muted" };
+  }
+
+  return { key: "pending", label: "待处理", badgeVariant: "outline" };
+}
+
+function formatAuthors(authors: string[] | null): string {
+  if (!authors || authors.length === 0) {
+    return "未知";
+  }
+
+  return authors.join("，");
 }
 
 function formatDate(value: string): string {
@@ -586,25 +816,12 @@ function formatDate(value: string): string {
   }).format(new Date(value));
 }
 
-function parseStatusLabel(status: string): string {
-  const labels: Record<string, string> = {
-    not_parsed: "未解析",
-    parsing: "解析中",
-    parsed: "已解析",
-    parse_failed: "解析失败",
-  };
-
-  return labels[status] ?? status;
-}
-
 function formatPageRange(start: number | null, end: number | null): string {
   if (start === null && end === null) {
     return "未知";
   }
-
   if (start === end || end === null) {
     return String(start);
   }
-
   return `${start}-${end}`;
 }
