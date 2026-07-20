@@ -17,6 +17,7 @@ from app.schemas.papers import (
     PaperSectionResponse,
     PaperUploadFailure,
 )
+from app.schemas.paper_ingest import PaperIngestJobListResponse, PaperIngestJobResponse, PaperIngestStartRequest
 from app.schemas.retrieval import PaperEmbeddingBuildRequest, PaperEmbeddingBuildResponse
 from app.services.llm.model_provider_service import ModelProviderError
 from app.services.models.provider_config_service import ProviderConfigError, resolve_embedding_provider_config
@@ -32,11 +33,17 @@ from app.services.papers.paper_parse_service import (
     parse_paper,
 )
 from app.services.papers.paper_delete_service import PaperDeleteError, delete_paper
+from app.services.papers.paper_ingest_service import (
+    PaperIngestError,
+    create_ingest_job_for_upload,
+    create_paper_ingest_job,
+    list_ingest_jobs,
+    list_papers_with_latest_ingest,
+)
 from app.services.papers.paper_upload_service import (
     PaperUploadError,
     create_paper_from_upload,
     get_paper,
-    list_papers,
 )
 
 router = APIRouter(prefix="/papers", tags=["papers"])
@@ -55,7 +62,8 @@ async def upload_papers(
 
         try:
             paper = await create_paper_from_upload(db=db, upload_file=upload_file)
-            papers.append(PaperResponse.model_validate(paper))
+            ingest_job = create_ingest_job_for_upload(db=db, paper=paper)
+            papers.append(_paper_response(paper=paper, latest_ingest_job=ingest_job))
         except PaperUploadError as error:
             failures.append(
                 PaperUploadFailure(
@@ -83,9 +91,26 @@ async def upload_papers(
 @router.get("", response_model=PaperListResponse)
 def get_papers(db: Session = Depends(get_db)) -> PaperListResponse:
     try:
-        return PaperListResponse(papers=list_papers(db))
+        return PaperListResponse(
+            papers=[
+                _paper_response(paper=item.paper, latest_ingest_job=item.latest_ingest_job)
+                for item in list_papers_with_latest_ingest(db)
+            ]
+        )
     except OperationalError as error:
         raise _database_unavailable_error("请确认 PostgreSQL 已启动并已执行 papers 表迁移") from error
+
+
+@router.get("/ingest-jobs", response_model=PaperIngestJobListResponse)
+def get_ingest_jobs(
+    status_filter: str | None = Query(default=None, alias="status"),
+    db: Session = Depends(get_db),
+) -> PaperIngestJobListResponse:
+    try:
+        jobs = list_ingest_jobs(db=db, status=status_filter)
+        return PaperIngestJobListResponse(jobs=[PaperIngestJobResponse.model_validate(job) for job in jobs])
+    except OperationalError as error:
+        raise _database_unavailable_error("请确认 PostgreSQL 已启动并已执行 ingest 表迁移") from error
 
 
 @router.get("/{paper_id}", response_model=PaperResponse)
@@ -94,7 +119,9 @@ def get_paper_detail(
     db: Session = Depends(get_db),
 ) -> PaperResponse:
     try:
-        return get_paper(db=db, paper_id=paper_id)
+        paper = get_paper(db=db, paper_id=paper_id)
+        latest_job = next(iter(list_ingest_jobs(db=db, paper_id=paper_id, limit=1)), None)
+        return _paper_response(paper=paper, latest_ingest_job=latest_job)
     except PaperUploadError as error:
         raise HTTPException(
             status_code=_status_code_for_error(error.code),
@@ -102,6 +129,46 @@ def get_paper_detail(
         ) from error
     except OperationalError as error:
         raise _database_unavailable_error("请确认 PostgreSQL 已启动并已执行 papers 表迁移") from error
+
+
+@router.post("/{paper_id}/ingest", response_model=PaperIngestJobResponse, status_code=status.HTTP_201_CREATED)
+def start_paper_ingest(
+    paper_id: str,
+    payload: PaperIngestStartRequest,
+    db: Session = Depends(get_db),
+) -> PaperIngestJobResponse:
+    try:
+        job = create_paper_ingest_job(
+            db=db,
+            paper_id=paper_id,
+            embedding_config_id=payload.embedding_config_id,
+        )
+        return PaperIngestJobResponse.model_validate(job)
+    except PaperIngestError as error:
+        raise HTTPException(
+            status_code=_status_code_for_error(error.code),
+            detail={"code": error.code, "message": error.message},
+        ) from error
+    except OperationalError as error:
+        raise _database_unavailable_error("请确认 PostgreSQL 已启动并已执行 ingest 表迁移") from error
+
+
+@router.get("/{paper_id}/ingest-jobs", response_model=PaperIngestJobListResponse)
+def get_paper_ingest_jobs(
+    paper_id: str,
+    db: Session = Depends(get_db),
+) -> PaperIngestJobListResponse:
+    try:
+        get_paper(db=db, paper_id=paper_id)
+        jobs = list_ingest_jobs(db=db, paper_id=paper_id)
+        return PaperIngestJobListResponse(jobs=[PaperIngestJobResponse.model_validate(job) for job in jobs])
+    except PaperUploadError as error:
+        raise HTTPException(
+            status_code=_status_code_for_error(error.code),
+            detail={"code": error.code, "message": error.message},
+        ) from error
+    except OperationalError as error:
+        raise _database_unavailable_error("请确认 PostgreSQL 已启动并已执行 ingest 表迁移") from error
 
 
 @router.delete("/{paper_id}", response_model=PaperDeleteResponse)
@@ -252,9 +319,21 @@ def _database_unavailable_error(message: str) -> HTTPException:
     )
 
 
+def _paper_response(paper, latest_ingest_job=None) -> PaperResponse:
+    response = PaperResponse.model_validate(paper)
+    if latest_ingest_job is None:
+        return response
+
+    return response.model_copy(
+        update={"latest_ingest_job": PaperIngestJobResponse.model_validate(latest_ingest_job)}
+    )
+
+
 def _status_code_for_error(code: str) -> int:
     if code == "PAPER_NOT_FOUND":
         return status.HTTP_404_NOT_FOUND
+    if code == "PAPER_INGEST_RUNNING":
+        return status.HTTP_409_CONFLICT
     if code in {"PAPER_FILE_NOT_FOUND", "PAPER_PARSE_RESULT_NOT_FOUND"}:
         return status.HTTP_404_NOT_FOUND
     if code == "EMBEDDING_PROVIDER_FAILED":
@@ -265,6 +344,7 @@ def _status_code_for_error(code: str) -> int:
         "PAPER_PARSE_FAILED",
         "PAPER_CHUNK_FAILED",
         "PAPER_DELETE_FAILED",
+        "PAPER_INGEST_CREATE_FAILED",
         "EMBEDDING_BUILD_FAILED",
         "EMBEDDING_DIMENSION_MISMATCH",
     }:

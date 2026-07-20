@@ -17,32 +17,18 @@ import {
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader } from "@/components/ui/Card";
-import {
-  buildPaperChunks,
-  deletePaper,
-  getPaperChunks,
-  listPapers,
-  parsePaper,
-  uploadPapers,
-} from "../services/paperService";
-import { buildPaperEmbeddings } from "../services/retrievalService";
-import type { Paper, PaperChunkListResponse, PaperUploadFailure } from "../types/paper";
+import { deletePaper, getPaperChunks, listPapers, startPaperIngest, uploadPapers } from "../services/paperService";
+import type { Paper, PaperChunkListResponse, PaperIngestJob, PaperUploadFailure } from "../types/paper";
 
 const acceptedExtensions = [".pdf", ".doc", ".docx", ".txt", ".md", ".csv", ".xls", ".xlsx"];
-type ProcessStatus = "idle" | "processing" | "ready" | "failed" | "skipped";
 type StatusFilter = "all" | "processing" | "ready" | "failed" | "pending" | "archived";
 type TypeFilter = "all" | "pdf" | "other";
-
-type ProcessingState = {
-  status: ProcessStatus;
-  step: string;
-  message?: string;
-};
 
 type PaperStatusInfo = {
   key: Exclude<StatusFilter, "all">;
   label: string;
   badgeVariant: "default" | "muted" | "outline";
+  message?: string;
 };
 
 export function PaperUploadPanel() {
@@ -53,7 +39,6 @@ export function PaperUploadPanel() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [failures, setFailures] = useState<PaperUploadFailure[]>([]);
-  const [processingByPaperId, setProcessingByPaperId] = useState<Record<string, ProcessingState>>({});
   const [chunkResults, setChunkResults] = useState<Record<string, PaperChunkListResponse>>({});
   const [deletingPaperIds, setDeletingPaperIds] = useState<Set<string>>(() => new Set());
   const [selectedPaperIds, setSelectedPaperIds] = useState<Set<string>>(() => new Set());
@@ -64,8 +49,22 @@ export function PaperUploadPanel() {
   const acceptValue = useMemo(() => acceptedExtensions.join(","), []);
 
   useEffect(() => {
-    void refreshPapers();
+    void refreshPapers({ showLoading: true });
   }, []);
+
+  const hasActiveJobs = useMemo(() => papers.some((paper) => isJobActive(paper.latestIngestJob)), [papers]);
+
+  useEffect(() => {
+    if (!hasActiveJobs) {
+      return;
+    }
+
+    const timer = window.setInterval(() => {
+      void refreshPapers({ showLoading: false });
+    }, 3000);
+
+    return () => window.clearInterval(timer);
+  }, [hasActiveJobs]);
 
   const yearOptions = useMemo(() => {
     const years = papers
@@ -78,7 +77,7 @@ export function PaperUploadPanel() {
 
   const filteredPapers = useMemo(() => {
     return papers.filter((paper) => {
-      const statusInfo = getPaperStatusInfo(paper, processingByPaperId[paper.id]);
+      const statusInfo = getPaperStatusInfo(paper);
       const query = searchQuery.trim().toLowerCase();
       const searchableText = [
         paper.originalFilename,
@@ -93,48 +92,39 @@ export function PaperUploadPanel() {
       if (query && !searchableText.includes(query)) {
         return false;
       }
-
       if (statusFilter !== "all" && statusInfo.key !== statusFilter) {
         return false;
       }
-
       if (typeFilter === "pdf" && !isPdfPaper(paper)) {
         return false;
       }
-
       if (typeFilter === "other" && isPdfPaper(paper)) {
         return false;
       }
-
       if (yearFilter === "unknown" && paper.publishedYear !== null) {
         return false;
       }
-
       if (yearFilter !== "all" && yearFilter !== "unknown" && paper.publishedYear !== Number(yearFilter)) {
         return false;
       }
 
       return true;
     });
-  }, [papers, processingByPaperId, searchQuery, statusFilter, typeFilter, yearFilter]);
+  }, [papers, searchQuery, statusFilter, typeFilter, yearFilter]);
 
   const selectablePapers = useMemo(
-    () => filteredPapers.filter((paper) => !isPaperProcessing(processingByPaperId[paper.id])),
-    [filteredPapers, processingByPaperId],
+    () => filteredPapers.filter((paper) => !isJobRunning(paper.latestIngestJob)),
+    [filteredPapers],
   );
+  const selectedPapers = useMemo(() => papers.filter((paper) => selectedPaperIds.has(paper.id)), [papers, selectedPaperIds]);
+  const selectedFailedPapers = selectedPapers.filter(canRetryPaper);
+  const allFailedPapers = papers.filter(canRetryPaper);
+  const allVisibleSelected = selectablePapers.length > 0 && selectablePapers.every((paper) => selectedPaperIds.has(paper.id));
 
-  const selectedPapers = useMemo(
-    () => papers.filter((paper) => selectedPaperIds.has(paper.id)),
-    [papers, selectedPaperIds],
-  );
-
-  const selectedFailedPapers = selectedPapers.filter((paper) => canRetryPaper(paper, processingByPaperId[paper.id]));
-  const allFailedPapers = papers.filter((paper) => canRetryPaper(paper, processingByPaperId[paper.id]));
-  const allVisibleSelected =
-    selectablePapers.length > 0 && selectablePapers.every((paper) => selectedPaperIds.has(paper.id));
-
-  async function refreshPapers() {
-    setIsLoading(true);
+  async function refreshPapers(options: { showLoading: boolean } = { showLoading: true }) {
+    if (options.showLoading) {
+      setIsLoading(true);
+    }
     setError(null);
 
     try {
@@ -142,7 +132,9 @@ export function PaperUploadPanel() {
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "资料列表加载失败");
     } finally {
-      setIsLoading(false);
+      if (options.showLoading) {
+        setIsLoading(false);
+      }
     }
   }
 
@@ -163,12 +155,10 @@ export function PaperUploadPanel() {
       setPapers((currentPapers) => [...result.papers, ...currentPapers]);
       setMessage(
         result.failures.length > 0
-          ? `上传完成 ${result.papers.length} 个，失败 ${result.failures.length} 个`
-          : `已上传 ${result.papers.length} 个文件，正在自动处理 PDF`,
+          ? `上传完成 ${result.papers.length} 个，失败 ${result.failures.length} 个；PDF 已加入后端处理队列`
+          : `已上传 ${result.papers.length} 个文件，PDF 已加入后端处理队列`,
       );
-
-      await Promise.all(result.papers.map((paper) => processPaper(paper)));
-      await refreshPapers();
+      await refreshPapers({ showLoading: false });
     } catch (uploadError) {
       setError(uploadError instanceof Error ? uploadError.message : "资料上传失败");
     } finally {
@@ -177,46 +167,17 @@ export function PaperUploadPanel() {
     }
   }
 
-  async function processPaper(paper: Paper) {
-    if (!isPdfPaper(paper)) {
-      updateProcessingState(paper.id, {
-        status: "skipped",
-        step: "已归档",
-        message: "当前阶段仅 PDF 会自动解析和入库，其他格式先作为资料文件保存。",
+  async function handleLoadChunks(paper: Paper) {
+    setError(null);
+
+    if (chunkResults[paper.id]) {
+      setChunkResults((currentResults) => {
+        const nextResults = { ...currentResults };
+        delete nextResults[paper.id];
+        return nextResults;
       });
       return;
     }
-
-    updateProcessingState(paper.id, { status: "processing", step: "解析 PDF" });
-
-    try {
-      const parseResult = await parsePaper(paper.id);
-      setPapers((currentPapers) => replacePaper(currentPapers, parseResult.paper));
-
-      updateProcessingState(paper.id, { status: "processing", step: "切分片段" });
-      const chunkResult = await buildPaperChunks(paper.id);
-      setPapers((currentPapers) => replacePaper(currentPapers, chunkResult.paper));
-
-      updateProcessingState(paper.id, { status: "processing", step: "向量入库" });
-      await buildPaperEmbeddings(paper.id, { configId: null });
-
-      updateProcessingState(paper.id, {
-        status: "ready",
-        step: "可提问",
-        message: "已完成解析、切分和向量入库。",
-      });
-    } catch (processError) {
-      updateProcessingState(paper.id, {
-        status: "failed",
-        step: "处理失败",
-        message: processError instanceof Error ? processError.message : "资料自动处理失败",
-      });
-      await refreshPapers();
-    }
-  }
-
-  async function handleLoadChunks(paper: Paper) {
-    setError(null);
 
     try {
       const chunkResult = await getPaperChunks(paper.id);
@@ -230,20 +191,26 @@ export function PaperUploadPanel() {
   }
 
   async function handleRetryPapers(papersToRetry: Paper[]) {
-    const retryablePapers = papersToRetry.filter((paper) => canRetryPaper(paper, processingByPaperId[paper.id]));
+    const retryablePapers = papersToRetry.filter(canRetryPaper);
     if (retryablePapers.length === 0) {
       return;
     }
 
-    setMessage(`正在重试 ${retryablePapers.length} 个失败文件`);
+    setMessage(`正在重新加入 ${retryablePapers.length} 个失败任务`);
     setError(null);
-    await Promise.all(retryablePapers.map((paper) => processPaper(paper)));
-    await refreshPapers();
-    setMessage(`已完成 ${retryablePapers.length} 个文件的重试处理`);
+
+    try {
+      await Promise.all(retryablePapers.map((paper) => startPaperIngest(paper.id)));
+      await refreshPapers({ showLoading: false });
+      setMessage(`已重新加入 ${retryablePapers.length} 个处理任务`);
+    } catch (retryError) {
+      setError(retryError instanceof Error ? retryError.message : "任务重试失败");
+      await refreshPapers({ showLoading: false });
+    }
   }
 
   async function handleDeletePapers(papersToDelete: Paper[]) {
-    const deletablePapers = papersToDelete.filter((paper) => !isPaperProcessing(processingByPaperId[paper.id]));
+    const deletablePapers = papersToDelete.filter((paper) => !isJobRunning(paper.latestIngestJob));
     if (deletablePapers.length === 0) {
       return;
     }
@@ -285,7 +252,7 @@ export function PaperUploadPanel() {
       setMessage(`已删除 ${deletablePapers.length} 个资料文件`);
     } catch (deleteError) {
       setError(deleteError instanceof Error ? deleteError.message : "资料删除失败");
-      await refreshPapers();
+      await refreshPapers({ showLoading: false });
     } finally {
       setDeletingPaperIds((currentIds) => {
         const nextIds = new Set(currentIds);
@@ -293,13 +260,6 @@ export function PaperUploadPanel() {
         return nextIds;
       });
     }
-  }
-
-  function updateProcessingState(paperId: string, state: ProcessingState) {
-    setProcessingByPaperId((currentStates) => ({
-      ...currentStates,
-      [paperId]: state,
-    }));
   }
 
   function togglePaperSelection(paperId: string, checked: boolean) {
@@ -342,7 +302,7 @@ export function PaperUploadPanel() {
           <Badge variant="muted">Papers</Badge>
           <h1 className="mt-4 text-3xl font-semibold tracking-normal text-foreground sm:text-5xl">资料库</h1>
           <p className="mt-3 max-w-3xl text-sm leading-7 text-muted-foreground">
-            这里专门管理上传资料。PDF 上传后会自动解析、切分并写入向量库，完成后即可回到首页向资料库提问。
+            这里专门管理上传资料。PDF 上传后会进入后端处理队列，页面关闭后仍会继续解析、切分并写入向量库。
           </p>
         </div>
         <Button disabled={isLoading || isUploading} onClick={() => void refreshPapers()} variant="outline">
@@ -380,10 +340,10 @@ export function PaperUploadPanel() {
               <Upload aria-hidden="true" className="h-6 w-6" />
             </div>
             <p className="mt-4 text-base font-medium text-foreground">
-              {isUploading ? "正在上传并处理..." : "选择或批量拖入文件"}
+              {isUploading ? "正在上传并加入队列..." : "选择或批量拖入文件"}
             </p>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
-              单个文件最大 50 MB。PDF 会自动完成解析、切分和向量入库；Word、TXT、表格类文件先归档管理。
+              单个文件最大 50 MB。PDF 会进入后端 ingest 队列；Word、TXT、表格类文件先归档管理。
             </p>
           </button>
         </CardContent>
@@ -509,7 +469,6 @@ export function PaperUploadPanel() {
                         onRetry={(paperToRetry) => void handleRetryPapers([paperToRetry])}
                         onToggleSelected={togglePaperSelection}
                         paper={paper}
-                        processingState={processingByPaperId[paper.id]}
                       />
                     ))}
                   </tbody>
@@ -583,7 +542,6 @@ type PaperTableRowProps = {
   onRetry: (paper: Paper) => void;
   onToggleSelected: (paperId: string, checked: boolean) => void;
   paper: Paper;
-  processingState?: ProcessingState;
 };
 
 function PaperTableRow({
@@ -595,12 +553,12 @@ function PaperTableRow({
   onRetry,
   onToggleSelected,
   paper,
-  processingState,
 }: PaperTableRowProps) {
-  const isProcessing = isPaperProcessing(processingState);
-  const isRetryable = canRetryPaper(paper, processingState);
+  const isRunning = isJobRunning(paper.latestIngestJob);
+  const isRetryable = canRetryPaper(paper);
   const canViewChunks = paper.chunkCount > 0;
-  const statusInfo = getPaperStatusInfo(paper, processingState);
+  const isChunksExpanded = Boolean(chunkResult);
+  const statusInfo = getPaperStatusInfo(paper);
   const displayTitle = paper.title || paper.originalFilename;
 
   return (
@@ -610,7 +568,7 @@ function PaperTableRow({
           <input
             aria-label={`选择 ${paper.originalFilename}`}
             checked={isSelected}
-            disabled={isProcessing}
+            disabled={isRunning}
             onChange={(event) => onToggleSelected(paper.id, event.target.checked)}
             type="checkbox"
           />
@@ -621,10 +579,8 @@ function PaperTableRow({
             <div className="min-w-0">
               <p className="line-clamp-2 font-medium text-foreground">{displayTitle}</p>
               <p className="mt-1 truncate text-xs text-muted-foreground">{paper.originalFilename}</p>
-              {processingState?.message || paper.parseErrorMessage ? (
-                <p className="mt-2 line-clamp-2 text-xs text-muted-foreground">
-                  {processingState?.message ?? `${paper.parseErrorCode} / ${paper.parseErrorMessage}`}
-                </p>
+              {statusInfo.message ? (
+                <p className="mt-2 line-clamp-2 text-xs text-muted-foreground">{statusInfo.message}</p>
               ) : null}
             </div>
           </div>
@@ -649,8 +605,8 @@ function PaperTableRow({
         <td className="px-4 py-4">
           <div className="flex justify-end gap-2">
             <Button
-              aria-label="查看分片"
-              disabled={!canViewChunks || isProcessing}
+              aria-label={isChunksExpanded ? "收起分片" : "查看分片"}
+              disabled={!canViewChunks || isRunning}
               onClick={() => onLoadChunks(paper)}
               size="icon"
               type="button"
@@ -670,7 +626,7 @@ function PaperTableRow({
             </Button>
             <Button
               aria-label="删除资料"
-              disabled={isDeleting || isProcessing}
+              disabled={isDeleting || isRunning}
               onClick={() => onDelete(paper)}
               size="icon"
               type="button"
@@ -757,48 +713,59 @@ function FailureList({ failures }: { failures: PaperUploadFailure[] }) {
   );
 }
 
-function replacePaper(papers: Paper[], nextPaper: Paper): Paper[] {
-  return papers.map((paper) => (paper.id === nextPaper.id ? nextPaper : paper));
-}
-
 function isPdfPaper(paper: Paper): boolean {
   return paper.fileExtension.toLowerCase() === "pdf";
 }
 
-function isPaperProcessing(processingState?: ProcessingState): boolean {
-  return processingState?.status === "processing";
+function isJobActive(job: PaperIngestJob | null): boolean {
+  return job?.status === "queued" || job?.status === "running";
 }
 
-function canRetryPaper(paper: Paper, processingState?: ProcessingState): boolean {
-  return (
-    isPdfPaper(paper) &&
-    !isPaperProcessing(processingState) &&
-    (processingState?.status === "failed" || paper.parseStatus === "parse_failed")
-  );
+function isJobRunning(job: PaperIngestJob | null): boolean {
+  return job?.status === "running";
 }
 
-function getPaperStatusInfo(paper: Paper, processingState?: ProcessingState): PaperStatusInfo {
-  if (processingState?.status === "processing") {
-    return { key: "processing", label: processingState.step, badgeVariant: "muted" };
-  }
+function canRetryPaper(paper: Paper): boolean {
+  return isPdfPaper(paper) && paper.latestIngestJob?.status === "failed";
+}
 
-  if (processingState?.status === "failed" || paper.parseStatus === "parse_failed") {
-    return { key: "failed", label: "处理失败", badgeVariant: "muted" };
-  }
+function getPaperStatusInfo(paper: Paper): PaperStatusInfo {
+  const job = paper.latestIngestJob;
 
-  if (!isPdfPaper(paper) || processingState?.status === "skipped") {
+  if (job?.status === "queued") {
+    return { key: "pending", label: "队列中", badgeVariant: "outline" };
+  }
+  if (job?.status === "running") {
+    return { key: "processing", label: stageLabel(job.stage), badgeVariant: "muted" };
+  }
+  if (job?.status === "failed") {
+    return {
+      key: "failed",
+      label: "处理失败",
+      badgeVariant: "muted",
+      message: job.errorMessage ?? paper.parseErrorMessage ?? "资料处理失败，请重试。",
+    };
+  }
+  if (!isPdfPaper(paper)) {
     return { key: "archived", label: "已归档", badgeVariant: "outline" };
   }
-
-  if (processingState?.status === "ready" || paper.parseStatus === "parsed") {
+  if (job?.status === "succeeded" || paper.parseStatus === "parsed") {
     return { key: "ready", label: "可提问", badgeVariant: "default" };
   }
 
-  if (paper.parseStatus === "parsing") {
-    return { key: "processing", label: "解析中", badgeVariant: "muted" };
-  }
-
   return { key: "pending", label: "待处理", badgeVariant: "outline" };
+}
+
+function stageLabel(stage: PaperIngestJob["stage"]): string {
+  const labels: Record<PaperIngestJob["stage"], string> = {
+    queued: "队列中",
+    parsing: "解析中",
+    chunking: "切分中",
+    embedding: "向量入库中",
+    completed: "可提问",
+  };
+
+  return labels[stage] ?? stage;
 }
 
 function formatAuthors(authors: string[] | null): string {

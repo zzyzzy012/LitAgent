@@ -21,6 +21,28 @@ export type Paper = {
   publishedYear: number | null;
   createdAt: string;
   updatedAt: string;
+  latestIngestJob: PaperIngestJob | null;
+};
+
+export type PaperIngestStatus = "queued" | "running" | "succeeded" | "failed" | "canceled";
+
+export type PaperIngestStage = "queued" | "parsing" | "chunking" | "embedding" | "completed";
+
+export type PaperIngestJob = {
+  id: string;
+  paperId: string;
+  status: PaperIngestStatus;
+  stage: PaperIngestStage;
+  attemptCount: number;
+  maxAttempts: number;
+  errorCode: string | null;
+  errorMessage: string | null;
+  embeddingConfigId: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  lockedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
 };
 
 export type PaperListResponse = {
@@ -66,6 +88,32 @@ export type PaperApiResponse = {
   published_year: number | null;
   created_at: string;
   updated_at: string;
+  latest_ingest_job: PaperIngestJobApiResponse | null;
+};
+
+export type PaperIngestJobApiResponse = {
+  id: string;
+  paper_id: string;
+  status: PaperIngestStatus;
+  stage: PaperIngestStage;
+  attempt_count: number;
+  max_attempts: number;
+  error_code: string | null;
+  error_message: string | null;
+  embedding_config_id: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  locked_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type PaperIngestJobListApiResponse = {
+  jobs: PaperIngestJobApiResponse[];
+};
+
+export type PaperIngestJobListResponse = {
+  jobs: PaperIngestJob[];
 };
 
 export type PaperListApiResponse = {

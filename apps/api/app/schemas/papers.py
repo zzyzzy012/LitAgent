@@ -2,6 +2,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict
 
+from app.schemas.paper_ingest import PaperIngestJobResponse
+
 
 class PaperResponse(BaseModel):
     id: str
@@ -26,6 +28,7 @@ class PaperResponse(BaseModel):
     published_year: int | None
     created_at: datetime
     updated_at: datetime
+    latest_ingest_job: PaperIngestJobResponse | None = None
 
     model_config = ConfigDict(from_attributes=True)
 

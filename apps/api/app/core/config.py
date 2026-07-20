@@ -25,6 +25,9 @@ class Settings(BaseSettings):
     rag_chunk_target_chars: int = 1200
     rag_chunk_max_chars: int = 1800
     rag_chunk_overlap_chars: int = 160
+    ingest_worker_interval_seconds: int = 2
+    ingest_job_running_timeout_seconds: int = 900
+    ingest_job_max_attempts: int = 3
     allowed_upload_extensions: list[str] = [
         "pdf",
         "doc",

@@ -12,6 +12,10 @@ import type {
   PaperBatchUploadResponse,
   PaperDeleteApiResponse,
   PaperDeleteResponse,
+  PaperIngestJob,
+  PaperIngestJobApiResponse,
+  PaperIngestJobListApiResponse,
+  PaperIngestJobListResponse,
   PaperListApiResponse,
   PaperParseApiResponse,
   PaperParseResponse,
@@ -154,6 +158,43 @@ export async function deletePaper(paperId: string): Promise<PaperDeleteResponse>
   };
 }
 
+export async function startPaperIngest(paperId: string): Promise<PaperIngestJob> {
+  const response = await fetch(`${apiBaseUrl}/api/papers/${paperId}/ingest`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      embedding_config_id: null,
+    }),
+  });
+
+  if (!response.ok) {
+    const payload = (await response.json().catch(() => null)) as ApiErrorPayload | null;
+    throw new Error(payload?.detail?.message ?? "资料处理任务创建失败");
+  }
+
+  const payload = (await response.json()) as PaperIngestJobApiResponse;
+  return mapPaperIngestJob(payload);
+}
+
+export async function listPaperIngestJobs(status?: string): Promise<PaperIngestJobListResponse> {
+  const query = status ? `?status=${encodeURIComponent(status)}` : "";
+  const response = await fetch(`${apiBaseUrl}/api/papers/ingest-jobs${query}`, {
+    cache: "no-store",
+  });
+
+  if (!response.ok) {
+    const payload = (await response.json().catch(() => null)) as ApiErrorPayload | null;
+    throw new Error(payload?.detail?.message ?? "资料处理任务加载失败");
+  }
+
+  const payload = (await response.json()) as PaperIngestJobListApiResponse;
+  return {
+    jobs: payload.jobs.map(mapPaperIngestJob),
+  };
+}
+
 function mapPaper(paper: PaperApiResponse): Paper {
   return {
     id: paper.id,
@@ -178,6 +219,26 @@ function mapPaper(paper: PaperApiResponse): Paper {
     publishedYear: paper.published_year,
     createdAt: paper.created_at,
     updatedAt: paper.updated_at,
+    latestIngestJob: paper.latest_ingest_job ? mapPaperIngestJob(paper.latest_ingest_job) : null,
+  };
+}
+
+function mapPaperIngestJob(job: PaperIngestJobApiResponse): PaperIngestJob {
+  return {
+    id: job.id,
+    paperId: job.paper_id,
+    status: job.status,
+    stage: job.stage,
+    attemptCount: job.attempt_count,
+    maxAttempts: job.max_attempts,
+    errorCode: job.error_code,
+    errorMessage: job.error_message,
+    embeddingConfigId: job.embedding_config_id,
+    startedAt: job.started_at,
+    finishedAt: job.finished_at,
+    lockedAt: job.locked_at,
+    createdAt: job.created_at,
+    updatedAt: job.updated_at,
   };
 }
 

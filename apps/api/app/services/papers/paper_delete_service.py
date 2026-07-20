@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.db.models import Paper
+from app.services.papers.paper_ingest_service import has_running_ingest_job
 from app.services.papers.paper_upload_service import PaperUploadError, get_paper
 
 
@@ -23,6 +24,9 @@ def delete_paper(db: Session, paper_id: str) -> str:
         raise PaperDeleteError(error.code, error.message) from error
 
     try:
+        if has_running_ingest_job(db=db, paper_id=paper.id):
+            raise PaperDeleteError("PAPER_INGEST_RUNNING", "资料正在处理中，暂不能删除")
+
         _remove_paper_storage_dirs(paper)
         db.delete(paper)
         db.commit()
