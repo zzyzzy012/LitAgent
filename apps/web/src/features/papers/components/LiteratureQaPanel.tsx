@@ -1,13 +1,14 @@
 "use client";
 
 import { FormEvent, useState } from "react";
-import { AlertCircle, Bot, FileText, MessageSquareText, ShieldCheck } from "lucide-react";
+import { AlertCircle, Bot, FileText, Globe2, MessageSquareText, ShieldCheck } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader } from "@/components/ui/Card";
 import { answerLiteratureQuestion } from "../services/qaService";
 import type { LiteratureAnswerResponse } from "../types/qa";
 import type { EmbeddingProviderConfig } from "../types/retrieval";
+import type { WebSearchConfig } from "../types/search";
 
 type ChatProviderConfig = {
   provider: string;
@@ -37,6 +38,14 @@ export function LiteratureQaPanel() {
     baseUrl: "",
     timeoutSeconds: 60,
   });
+  const [webSearchConfig, setWebSearchConfig] = useState<WebSearchConfig>({
+    enabled: false,
+    provider: "brave",
+    apiKey: "",
+    query: "",
+    count: 5,
+    timeoutSeconds: 20,
+  });
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -55,6 +64,7 @@ export function LiteratureQaPanel() {
         topK: 8,
         embeddingProviderConfig,
         chatProviderConfig,
+        webSearchConfig,
       });
       setAnswerResult(nextAnswer);
     } catch (answerError) {
@@ -149,6 +159,62 @@ export function LiteratureQaPanel() {
           />
         </div>
 
+        <section className="space-y-3 rounded-lg border border-border bg-muted/30 p-4">
+          <label className="flex items-center justify-between gap-4 text-sm font-medium text-foreground">
+            <span className="flex items-center gap-2">
+              <Globe2 aria-hidden="true" className="h-4 w-4 text-primary" />
+              启用联网搜索
+            </span>
+            <input
+              checked={webSearchConfig.enabled}
+              className="h-4 w-4 accent-primary"
+              onChange={(event) => setWebSearchConfig({ ...webSearchConfig, enabled: event.target.checked })}
+              type="checkbox"
+            />
+          </label>
+          {webSearchConfig.enabled ? (
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+              <ProviderInput
+                label="Search Provider"
+                onChange={(value) => setWebSearchConfig({ ...webSearchConfig, provider: value })}
+                placeholder="brave"
+                value={webSearchConfig.provider}
+              />
+              <ProviderInput
+                isSecret
+                label="Brave API Key"
+                onChange={(value) => setWebSearchConfig({ ...webSearchConfig, apiKey: value })}
+                placeholder="留空则使用后端 .env"
+                value={webSearchConfig.apiKey ?? ""}
+              />
+              <NumberInput
+                label="Search Count"
+                max={10}
+                min={1}
+                onChange={(value) => setWebSearchConfig({ ...webSearchConfig, count: value })}
+                value={webSearchConfig.count}
+              />
+              <NumberInput
+                label="Search Timeout"
+                max={60}
+                min={5}
+                onChange={(value) => setWebSearchConfig({ ...webSearchConfig, timeoutSeconds: value })}
+                value={webSearchConfig.timeoutSeconds}
+              />
+              <label className="grid gap-1 text-xs font-medium text-muted-foreground md:col-span-2 xl:col-span-4">
+                Search Query
+                <input
+                  className="h-10 rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none transition focus:ring-2 focus:ring-ring"
+                  maxLength={400}
+                  onChange={(event) => setWebSearchConfig({ ...webSearchConfig, query: event.target.value })}
+                  placeholder="留空则使用用户问题；可输入 site:gov.cn filetype:pdf 等检索语法"
+                  value={webSearchConfig.query ?? ""}
+                />
+              </label>
+            </div>
+          ) : null}
+        </section>
+
         <form className="grid gap-3 lg:grid-cols-[1fr_auto]" onSubmit={handleSubmit}>
           <textarea
             className="min-h-[96px] rounded-md border border-border bg-background px-3 py-3 text-sm leading-6 text-foreground outline-none transition placeholder:text-muted-foreground focus:ring-2 focus:ring-ring"
@@ -165,7 +231,7 @@ export function LiteratureQaPanel() {
 
         <div className="flex items-start gap-3 rounded-lg border border-border bg-muted/45 px-4 py-3 text-xs leading-5 text-muted-foreground">
           <ShieldCheck aria-hidden="true" className="mt-0.5 h-4 w-4 flex-none text-primary" />
-          API Key 可临时填写并随本次请求发送到本地后端；留空则从后端 .env 读取。系统不会在响应中回显 API Key。
+          API Key 可临时填写并随本次请求发送到本地后端；留空则从后端 .env 读取。联网搜索只发送搜索 query，不发送整篇 PDF。
         </div>
 
         {error ? (
@@ -236,6 +302,9 @@ function AnswerResult({ result }: { result: LiteratureAnswerResponse }) {
           <Badge variant="muted">{result.retrieval.modelProvider}</Badge>
           <Badge variant="outline">{result.retrieval.embeddingModel}</Badge>
           <span>{result.retrieval.resultCount} sources</span>
+          {result.retrieval.webSearchEnabled ? (
+            <Badge variant="outline">{result.retrieval.webSearchResultCount} web</Badge>
+          ) : null}
         </div>
         <div className="whitespace-pre-wrap text-sm leading-7 text-foreground">{result.answer}</div>
 
@@ -275,24 +344,62 @@ function AnswerResult({ result }: { result: LiteratureAnswerResponse }) {
           </div>
         ) : null}
         {result.sources.map((source) => (
-          <article className="rounded-lg border border-border bg-background/70 p-3" key={source.sourceId}>
-            <div className="flex flex-wrap items-center gap-2 text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
-              <Badge variant="outline">{source.sourceId}</Badge>
-              <span>Score {source.score.toFixed(3)}</span>
-              <span>页码 {formatPageRange(source.sourcePageStart, source.sourcePageEnd)}</span>
-            </div>
-            <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
-              <FileText aria-hidden="true" className="h-3.5 w-3.5 text-primary" />
-              <span className="truncate">Paper {source.paperId}</span>
-            </div>
-            {source.sectionTitle ? (
-              <p className="mt-2 truncate text-sm font-medium text-foreground">{source.sectionTitle}</p>
-            ) : null}
-            <p className="mt-2 line-clamp-5 text-xs leading-5 text-foreground">{source.snippet}</p>
-          </article>
+          <SourceCard key={source.sourceId} source={source} />
         ))}
       </aside>
     </div>
+  );
+}
+
+type SourceCardProps = {
+  source: LiteratureAnswerResponse["sources"][number];
+};
+
+function SourceCard({ source }: SourceCardProps) {
+  if (source.sourceType === "web_search") {
+    return (
+      <article className="rounded-lg border border-border bg-background/70 p-3">
+        <div className="flex flex-wrap items-center gap-2 text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
+          <Badge variant="outline">{source.sourceId}</Badge>
+          <span>Web</span>
+          {source.rank ? <span>Rank {source.rank}</span> : null}
+        </div>
+        <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+          <Globe2 aria-hidden="true" className="h-3.5 w-3.5 text-primary" />
+          <span className="truncate">{source.sourceName ?? "联网来源"}</span>
+        </div>
+        {source.title ? <p className="mt-2 text-sm font-medium leading-5 text-foreground">{source.title}</p> : null}
+        {source.url ? (
+          <a
+            className="mt-2 block truncate text-xs text-primary hover:underline"
+            href={source.url}
+            rel="noreferrer"
+            target="_blank"
+          >
+            {source.url}
+          </a>
+        ) : null}
+        <p className="mt-2 line-clamp-5 text-xs leading-5 text-foreground">{source.snippet}</p>
+      </article>
+    );
+  }
+
+  return (
+    <article className="rounded-lg border border-border bg-background/70 p-3">
+      <div className="flex flex-wrap items-center gap-2 text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
+        <Badge variant="outline">{source.sourceId}</Badge>
+        <span>Score {source.score.toFixed(3)}</span>
+        <span>页码 {formatPageRange(source.sourcePageStart, source.sourcePageEnd)}</span>
+      </div>
+      <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+        <FileText aria-hidden="true" className="h-3.5 w-3.5 text-primary" />
+        <span className="truncate">Paper {source.paperId}</span>
+      </div>
+      {source.sectionTitle ? (
+        <p className="mt-2 truncate text-sm font-medium text-foreground">{source.sectionTitle}</p>
+      ) : null}
+      <p className="mt-2 line-clamp-5 text-xs leading-5 text-foreground">{source.snippet}</p>
+    </article>
   );
 }
 

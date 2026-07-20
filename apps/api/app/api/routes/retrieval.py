@@ -18,6 +18,7 @@ from app.services.llm.model_provider_service import (
 )
 from app.services.rag.answer_service import AnswerServiceError, answer_literature_question
 from app.services.rag.retrieval_service import RetrievalServiceError, query_relevant_chunks
+from app.services.search.search_service import WebSearchConfig, WebSearchServiceError
 
 router = APIRouter(prefix="/retrieval", tags=["retrieval"])
 
@@ -92,6 +93,7 @@ def answer_literature(
             top_k=payload.top_k,
             embedding_provider_config=embedding_provider_config,
             chat_provider_config=chat_provider_config,
+            web_search_config=_web_search_config_from_payload(payload),
         )
         return LiteratureAnswerResponse(
             question=result.question,
@@ -116,8 +118,27 @@ def answer_literature(
             status_code=_status_code_for_error(error.code),
             detail={"code": error.code, "message": error.message},
         ) from error
+    except WebSearchServiceError as error:
+        raise HTTPException(
+            status_code=_status_code_for_error(error.code),
+            detail={"code": error.code, "message": error.message},
+        ) from error
     except OperationalError as error:
         raise _database_unavailable_error() from error
+
+
+def _web_search_config_from_payload(payload: LiteratureAnswerRequest) -> WebSearchConfig | None:
+    if payload.web_search_config is None:
+        return None
+
+    return WebSearchConfig(
+        enabled=payload.web_search_config.enabled,
+        provider=payload.web_search_config.provider,
+        api_key=payload.web_search_config.api_key,
+        query=payload.web_search_config.query,
+        count=payload.web_search_config.count,
+        timeout_seconds=payload.web_search_config.timeout_seconds,
+    )
 
 
 def _database_unavailable_error() -> HTTPException:
@@ -132,6 +153,8 @@ def _database_unavailable_error() -> HTTPException:
 
 def _status_code_for_error(code: str) -> int:
     if code in {"EMBEDDING_PROVIDER_FAILED", "CHAT_PROVIDER_FAILED"}:
+        return status.HTTP_502_BAD_GATEWAY
+    if code in {"WEB_SEARCH_PROVIDER_FAILED", "WEB_SEARCH_RESPONSE_INVALID"}:
         return status.HTTP_502_BAD_GATEWAY
     if code in {
         "ANSWER_GENERATION_FAILED",

@@ -43,6 +43,7 @@ class Settings(BaseSettings):
     kimi_api_key: str | None = None
     minimax_api_key: str | None = None
     litagent_embedding_api_key: str | None = None
+    brave_api_key: str | None = None
 
     # 后端配置统一从根目录 .env 读取，避免 API Key 散落在业务代码或前端环境中。
     model_config = SettingsConfigDict(
@@ -65,6 +66,8 @@ class Settings(BaseSettings):
             "deepseek": self.deepseek_api_key,
             "kimi": self.kimi_api_key,
             "minimax": self.minimax_api_key,
+            "brave": self.brave_api_key,
+            "brave_search": self.brave_api_key,
             "custom": self.litagent_embedding_api_key,
             "openai_compatible": self.litagent_embedding_api_key,
         }

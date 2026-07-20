@@ -9,6 +9,7 @@ import type {
   LiteratureAnswerResponse,
 } from "../types/qa";
 import type { EmbeddingProviderConfig, EmbeddingProviderConfigApiRequest } from "../types/retrieval";
+import { mapWebSearchConfig } from "./searchService";
 
 type ApiErrorPayload = {
   detail?: {
@@ -31,6 +32,7 @@ export async function answerLiteratureQuestion(
       top_k: request.topK ?? 8,
       embedding_provider_config: mapEmbeddingProviderConfig(request.embeddingProviderConfig),
       chat_provider_config: mapChatProviderConfig(request.chatProviderConfig),
+      web_search_config: request.webSearchConfig ? mapWebSearchConfig(request.webSearchConfig) : null,
     }),
   });
 
@@ -52,6 +54,10 @@ export async function answerLiteratureQuestion(
       modelProvider: payload.retrieval.model_provider,
       topK: payload.retrieval.top_k,
       resultCount: payload.retrieval.result_count,
+      webSearchEnabled: payload.retrieval.web_search_enabled,
+      webSearchProvider: payload.retrieval.web_search_provider,
+      webSearchQuery: payload.retrieval.web_search_query,
+      webSearchResultCount: payload.retrieval.web_search_result_count,
     },
   };
 }
@@ -80,6 +86,7 @@ function mapChatProviderConfig(config: ChatProviderConfig): ChatProviderConfigAp
 function mapAnswerSource(source: AnswerSourceApiResponse) {
   return {
     sourceId: source.source_id,
+    sourceType: source.source_type,
     paperId: source.paper_id,
     chunkId: source.chunk_id,
     chunkIndex: source.chunk_index,
@@ -89,6 +96,11 @@ function mapAnswerSource(source: AnswerSourceApiResponse) {
     parseQuality: source.parse_quality,
     score: source.score,
     snippet: source.snippet,
+    title: source.title,
+    url: source.url,
+    sourceName: source.source_name,
+    accessedAt: source.accessed_at,
+    rank: source.rank,
   };
 }
 

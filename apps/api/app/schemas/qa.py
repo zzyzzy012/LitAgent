@@ -1,6 +1,7 @@
 from pydantic import BaseModel, Field
 
 from app.schemas.retrieval import EmbeddingProviderConfigRequest
+from app.schemas.search import WebSearchConfigRequest
 
 
 class ChatProviderConfigRequest(BaseModel):
@@ -17,19 +18,26 @@ class LiteratureAnswerRequest(BaseModel):
     top_k: int = Field(default=8, ge=1, le=20)
     embedding_provider_config: EmbeddingProviderConfigRequest
     chat_provider_config: ChatProviderConfigRequest
+    web_search_config: WebSearchConfigRequest | None = None
 
 
 class AnswerSourceResponse(BaseModel):
     source_id: str
-    paper_id: str
-    chunk_id: str
-    chunk_index: int
-    section_title: str | None
-    source_page_start: int | None
-    source_page_end: int | None
-    parse_quality: str
+    source_type: str
+    paper_id: str | None = None
+    chunk_id: str | None = None
+    chunk_index: int | None = None
+    section_title: str | None = None
+    source_page_start: int | None = None
+    source_page_end: int | None = None
+    parse_quality: str | None = None
     score: float
     snippet: str
+    title: str | None = None
+    url: str | None = None
+    source_name: str | None = None
+    accessed_at: str | None = None
+    rank: int | None = None
 
 
 class EvidenceMapItemResponse(BaseModel):
@@ -46,6 +54,10 @@ class AnswerRetrievalMetadataResponse(BaseModel):
     model_provider: str
     top_k: int
     result_count: int
+    web_search_enabled: bool
+    web_search_provider: str | None = None
+    web_search_query: str | None = None
+    web_search_result_count: int = 0
 
 
 class LiteratureAnswerResponse(BaseModel):
