@@ -1,23 +1,5 @@
-export type EmbeddingProviderConfig = {
-  provider: string;
-  model: string;
-  apiKey?: string | null;
-  baseUrl?: string | null;
-  dimension: number;
-  timeoutSeconds: number;
-};
-
-export type EmbeddingProviderConfigApiRequest = {
-  provider: string;
-  model: string;
-  api_key: string | null;
-  base_url: string | null;
-  dimension: number;
-  timeout_seconds: number;
-};
-
 export type PaperEmbeddingBuildRequest = {
-  providerConfig: EmbeddingProviderConfig;
+  configId?: string | null;
 };
 
 export type PaperEmbeddingBuildResponse = {
@@ -42,7 +24,7 @@ export type RetrievalQueryRequest = {
   query: string;
   paperIds?: string[] | null;
   topK?: number;
-  providerConfig: EmbeddingProviderConfig;
+  configId?: string | null;
 };
 
 export type RetrievedChunk = {

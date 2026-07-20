@@ -39,6 +39,7 @@ build/
 storage/uploads/*
 storage/extracted/*
 storage/exports/*
+storage/keys/*
 !storage/uploads/.gitkeep
 !storage/extracted/.gitkeep
 !storage/exports/.gitkeep

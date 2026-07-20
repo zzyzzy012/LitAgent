@@ -1,7 +1,5 @@
 import { apiBaseUrl } from "@/lib/apiClient";
 import type {
-  EmbeddingProviderConfig,
-  EmbeddingProviderConfigApiRequest,
   PaperEmbeddingBuildApiResponse,
   PaperEmbeddingBuildRequest,
   PaperEmbeddingBuildResponse,
@@ -28,7 +26,7 @@ export async function buildPaperEmbeddings(
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      provider_config: mapProviderConfig(request.providerConfig),
+      config_id: request.configId ?? null,
     }),
   });
 
@@ -58,7 +56,7 @@ export async function queryRetrieval(request: RetrievalQueryRequest): Promise<Re
       query: request.query,
       paper_ids: request.paperIds ?? null,
       top_k: request.topK ?? 8,
-      provider_config: mapProviderConfig(request.providerConfig),
+      config_id: request.configId ?? null,
     }),
   });
 
@@ -74,17 +72,6 @@ export async function queryRetrieval(request: RetrievalQueryRequest): Promise<Re
     embeddingModel: payload.embedding_model,
     embeddingDimension: payload.embedding_dimension,
     modelProvider: payload.model_provider,
-  };
-}
-
-function mapProviderConfig(config: EmbeddingProviderConfig): EmbeddingProviderConfigApiRequest {
-  return {
-    provider: config.provider,
-    model: config.model,
-    api_key: config.apiKey?.trim() ? config.apiKey.trim() : null,
-    base_url: config.baseUrl?.trim() ? config.baseUrl.trim() : null,
-    dimension: config.dimension,
-    timeout_seconds: config.timeoutSeconds,
   };
 }
 

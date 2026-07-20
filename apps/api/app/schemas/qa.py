@@ -1,23 +1,18 @@
 from pydantic import BaseModel, Field
 
-from app.schemas.retrieval import EmbeddingProviderConfigRequest
 from app.schemas.search import WebSearchConfigRequest
 
 
 class ChatProviderConfigRequest(BaseModel):
-    provider: str = Field(min_length=1, max_length=80)
-    model: str = Field(min_length=1, max_length=120)
-    api_key: str | None = Field(default=None, max_length=500)
-    base_url: str | None = Field(default=None, max_length=300)
-    timeout_seconds: int = Field(default=60, ge=5, le=180)
+    config_id: str | None = Field(default=None, max_length=36)
 
 
 class LiteratureAnswerRequest(BaseModel):
     question: str = Field(min_length=2, max_length=1000)
     paper_ids: list[str] | None = None
     top_k: int = Field(default=8, ge=1, le=20)
-    embedding_provider_config: EmbeddingProviderConfigRequest
-    chat_provider_config: ChatProviderConfigRequest
+    embedding_config_id: str | None = Field(default=None, max_length=36)
+    chat_config_id: str | None = Field(default=None, max_length=36)
     web_search_config: WebSearchConfigRequest | None = None
 
 

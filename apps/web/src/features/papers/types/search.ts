@@ -1,7 +1,6 @@
 export type WebSearchConfig = {
   enabled: boolean;
-  provider: string;
-  apiKey?: string | null;
+  configId?: string | null;
   query?: string | null;
   count: number;
   timeoutSeconds: number;
@@ -9,8 +8,7 @@ export type WebSearchConfig = {
 
 export type WebSearchConfigApiRequest = {
   enabled: boolean;
-  provider: string;
-  api_key: string | null;
+  config_id: string | null;
   query: string | null;
   count: number;
   timeout_seconds: number;
@@ -18,8 +16,7 @@ export type WebSearchConfigApiRequest = {
 
 export type WebSearchRequest = {
   query: string;
-  provider: string;
-  apiKey?: string | null;
+  configId?: string | null;
   count: number;
   timeoutSeconds: number;
 };

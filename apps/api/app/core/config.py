@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://litagent:litagent@localhost:5432/litagent"
     upload_storage_dir: str = "../../storage/uploads"
     extracted_storage_dir: str = "../../storage/extracted"
+    secret_key_storage_dir: str = "../../storage/keys"
     max_upload_size_mb: int = 50
     parse_chunk_max_chars: int = 1800
     parse_chunk_min_chars: int = 200

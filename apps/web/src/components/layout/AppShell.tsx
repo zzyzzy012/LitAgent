@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 
 type AppShellProps = {
   children: ReactNode;
-  currentPath?: "home" | "papers";
+  currentPath?: "home" | "papers" | "settings";
   status?: "online" | "offline";
 };
 

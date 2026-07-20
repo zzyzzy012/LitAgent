@@ -1,28 +1,11 @@
-import type { EmbeddingProviderConfig, EmbeddingProviderConfigApiRequest } from "./retrieval";
 import type { WebSearchConfig, WebSearchConfigApiRequest } from "./search";
-
-export type ChatProviderConfig = {
-  provider: string;
-  model: string;
-  apiKey?: string | null;
-  baseUrl?: string | null;
-  timeoutSeconds: number;
-};
-
-export type ChatProviderConfigApiRequest = {
-  provider: string;
-  model: string;
-  api_key: string | null;
-  base_url: string | null;
-  timeout_seconds: number;
-};
 
 export type LiteratureAnswerRequest = {
   question: string;
   paperIds?: string[] | null;
   topK?: number;
-  embeddingProviderConfig: EmbeddingProviderConfig;
-  chatProviderConfig: ChatProviderConfig;
+  embeddingConfigId?: string | null;
+  chatConfigId?: string | null;
   webSearchConfig?: WebSearchConfig | null;
 };
 
@@ -126,7 +109,7 @@ export type LiteratureAnswerApiRequest = {
   question: string;
   paper_ids: string[] | null;
   top_k: number;
-  embedding_provider_config: EmbeddingProviderConfigApiRequest;
-  chat_provider_config: ChatProviderConfigApiRequest;
+  embedding_config_id: string | null;
+  chat_config_id: string | null;
   web_search_config: WebSearchConfigApiRequest | null;
 };

@@ -5,6 +5,7 @@ description = "FastAPI backend for LitAgent."
 requires-python = ">=3.12"
 dependencies = [
   "alembic>=1.14.0",
+  "cryptography>=49.0.0",
   "fastapi>=0.115.6",
   "langchain>=0.3.13",
   "litellm>=1.55.0",

@@ -23,8 +23,7 @@ export async function searchWebSources(request: WebSearchRequest): Promise<WebSe
     },
     body: JSON.stringify({
       query: request.query,
-      provider: request.provider,
-      api_key: request.apiKey?.trim() ? request.apiKey.trim() : null,
+      config_id: request.configId ?? null,
       count: request.count,
       timeout_seconds: request.timeoutSeconds,
     }),
@@ -46,8 +45,7 @@ export async function searchWebSources(request: WebSearchRequest): Promise<WebSe
 export function mapWebSearchConfig(config: WebSearchConfig): WebSearchConfigApiRequest {
   return {
     enabled: config.enabled,
-    provider: config.provider,
-    api_key: config.apiKey?.trim() ? config.apiKey.trim() : null,
+    config_id: config.configId ?? null,
     query: config.query?.trim() ? config.query.trim() : null,
     count: config.count,
     timeout_seconds: config.timeoutSeconds,

@@ -1,14 +1,11 @@
 import { apiBaseUrl } from "@/lib/apiClient";
 import type {
   AnswerSourceApiResponse,
-  ChatProviderConfig,
-  ChatProviderConfigApiRequest,
   EvidenceMapItemApiResponse,
   LiteratureAnswerApiResponse,
   LiteratureAnswerRequest,
   LiteratureAnswerResponse,
 } from "../types/qa";
-import type { EmbeddingProviderConfig, EmbeddingProviderConfigApiRequest } from "../types/retrieval";
 import { mapWebSearchConfig } from "./searchService";
 
 type ApiErrorPayload = {
@@ -30,8 +27,8 @@ export async function answerLiteratureQuestion(
       question: request.question,
       paper_ids: request.paperIds ?? null,
       top_k: request.topK ?? 8,
-      embedding_provider_config: mapEmbeddingProviderConfig(request.embeddingProviderConfig),
-      chat_provider_config: mapChatProviderConfig(request.chatProviderConfig),
+      embedding_config_id: request.embeddingConfigId ?? null,
+      chat_config_id: request.chatConfigId ?? null,
       web_search_config: request.webSearchConfig ? mapWebSearchConfig(request.webSearchConfig) : null,
     }),
   });
@@ -59,27 +56,6 @@ export async function answerLiteratureQuestion(
       webSearchQuery: payload.retrieval.web_search_query,
       webSearchResultCount: payload.retrieval.web_search_result_count,
     },
-  };
-}
-
-function mapEmbeddingProviderConfig(config: EmbeddingProviderConfig): EmbeddingProviderConfigApiRequest {
-  return {
-    provider: config.provider,
-    model: config.model,
-    api_key: config.apiKey?.trim() ? config.apiKey.trim() : null,
-    base_url: config.baseUrl?.trim() ? config.baseUrl.trim() : null,
-    dimension: config.dimension,
-    timeout_seconds: config.timeoutSeconds,
-  };
-}
-
-function mapChatProviderConfig(config: ChatProviderConfig): ChatProviderConfigApiRequest {
-  return {
-    provider: config.provider,
-    model: config.model,
-    api_key: config.apiKey?.trim() ? config.apiKey.trim() : null,
-    base_url: config.baseUrl?.trim() ? config.baseUrl.trim() : null,
-    timeout_seconds: config.timeoutSeconds,
   };
 }
 

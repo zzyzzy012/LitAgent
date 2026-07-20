@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, JSON, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, JSON, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from pgvector.sqlalchemy import Vector
 
@@ -136,6 +136,37 @@ class PaperEmbedding(Base):
     embedding_model: Mapped[str] = mapped_column(String(120), nullable=False)
     embedding_dimension: Mapped[int] = mapped_column(Integer, nullable=False)
     model_provider: Mapped[str] = mapped_column(String(80), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC),
+        nullable=False,
+    )
+
+
+class ModelConfig(Base):
+    __tablename__ = "model_configs"
+    __table_args__ = (
+        UniqueConstraint("usage_type", "provider", "model_name", name="uq_model_configs_usage_provider_model"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    usage_type: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    provider: Mapped[str] = mapped_column(String(80), nullable=False)
+    display_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    model_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    base_url: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    api_key_env_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    api_key_ciphertext: Mapped[str | None] = mapped_column(Text, nullable=True)
+    embedding_dimension: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    timeout_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=60)
+    is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),

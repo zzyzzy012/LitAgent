@@ -35,7 +35,6 @@ import {
 import { buildPaperEmbeddings } from "../services/retrievalService";
 import { RetrievalQueryPanel } from "./RetrievalQueryPanel";
 import type { Paper, PaperChunkListResponse, PaperParseResult, PaperUploadFailure } from "../types/paper";
-import type { EmbeddingProviderConfig } from "../types/retrieval";
 
 const acceptedExtensions = [".pdf", ".doc", ".docx", ".txt", ".md", ".csv", ".xls", ".xlsx"];
 
@@ -52,15 +51,6 @@ export function PaperUploadPanel() {
   const [embeddingPaperIds, setEmbeddingPaperIds] = useState<Set<string>>(() => new Set());
   const [parseResults, setParseResults] = useState<Record<string, PaperParseResult>>({});
   const [chunkResults, setChunkResults] = useState<Record<string, PaperChunkListResponse>>({});
-  const [embeddingProviderConfig, setEmbeddingProviderConfig] = useState<EmbeddingProviderConfig>({
-    provider: "gemini",
-    model: "gemini/gemini-embedding-001",
-    apiKey: "",
-    baseUrl: "",
-    dimension: 768,
-    timeoutSeconds: 30,
-  });
-
   const acceptValue = useMemo(() => acceptedExtensions.join(","), []);
 
   useEffect(() => {
@@ -214,7 +204,7 @@ export function PaperUploadPanel() {
 
     try {
       const embeddingResult = await buildPaperEmbeddings(paper.id, {
-        providerConfig: embeddingProviderConfig,
+        configId: null,
       });
       setMessage(
         `已完成向量入库：${embeddingResult.embeddedCount} 个片段，模型 ${embeddingResult.embeddingModel}`,
@@ -272,10 +262,7 @@ export function PaperUploadPanel() {
         </BentoCard>
       </BentoGrid>
 
-      <RetrievalQueryPanel
-        onProviderConfigChange={setEmbeddingProviderConfig}
-        providerConfig={embeddingProviderConfig}
-      />
+      <RetrievalQueryPanel />
 
       <div className="grid gap-5 lg:grid-cols-[360px_1fr]">
         <Card className="h-fit overflow-hidden">

@@ -5,8 +5,6 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from app.core.config import settings
-
 BRAVE_WEB_SEARCH_URL = "https://api.search.brave.com/res/v1/web/search"
 SUPPORTED_SEARCH_PROVIDER = "brave"
 
@@ -57,7 +55,7 @@ def search_web_sources(query: str, config: WebSearchConfig) -> WebSearchResultSe
 
     api_key = _resolve_search_api_key(config.api_key)
     if not api_key:
-        raise WebSearchServiceError("WEB_SEARCH_PROVIDER_NOT_CONFIGURED", "请填写 Brave Search API Key 或在 .env 中配置 BRAVE_API_KEY")
+        raise WebSearchServiceError("WEB_SEARCH_PROVIDER_NOT_CONFIGURED", "请先在设置页保存 Brave Search API Key")
 
     try:
         payload = _request_brave_search(
@@ -79,11 +77,10 @@ def search_web_sources(query: str, config: WebSearchConfig) -> WebSearchResultSe
 
 
 def _resolve_search_api_key(request_api_key: str | None) -> str:
-    # 搜索 API Key 和模型 Key 一样只用于服务端请求；临时填写不落库，留空时回退到 .env。
     if request_api_key and request_api_key.strip():
         return request_api_key.strip()
 
-    return (settings.get_provider_api_key("brave") or "").strip()
+    return ""
 
 
 def _request_brave_search(query: str, api_key: str, count: int, timeout_seconds: int) -> dict:

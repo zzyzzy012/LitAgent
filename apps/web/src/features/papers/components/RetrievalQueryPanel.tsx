@@ -6,14 +6,9 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader } from "@/components/ui/Card";
 import { queryRetrieval } from "../services/retrievalService";
-import type { EmbeddingProviderConfig, RetrievalQueryResponse } from "../types/retrieval";
+import type { RetrievalQueryResponse } from "../types/retrieval";
 
-type RetrievalQueryPanelProps = {
-  providerConfig: EmbeddingProviderConfig;
-  onProviderConfigChange: (config: EmbeddingProviderConfig) => void;
-};
-
-export function RetrievalQueryPanel({ providerConfig, onProviderConfigChange }: RetrievalQueryPanelProps) {
+export function RetrievalQueryPanel() {
   const [query, setQuery] = useState("");
   const [result, setResult] = useState<RetrievalQueryResponse | null>(null);
   const [isSearching, setIsSearching] = useState(false);
@@ -34,7 +29,6 @@ export function RetrievalQueryPanel({ providerConfig, onProviderConfigChange }: 
       const nextResult = await queryRetrieval({
         query: normalizedQuery,
         topK: 8,
-        providerConfig,
       });
       setResult(nextResult);
     } catch (searchError) {
@@ -51,71 +45,9 @@ export function RetrievalQueryPanel({ providerConfig, onProviderConfigChange }: 
           <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Retrieval</p>
           <h2 className="mt-2 text-xl font-semibold text-foreground">文献片段检索</h2>
         </div>
-        <Badge variant="outline">LiteLLM + pgvector</Badge>
+        <Badge variant="outline">Default embedding</Badge>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          <label className="grid gap-1 text-xs font-medium text-muted-foreground">
-            Provider
-            <input
-              className="h-10 rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none transition focus:ring-2 focus:ring-ring"
-              onChange={(event) => onProviderConfigChange({ ...providerConfig, provider: event.target.value })}
-              placeholder="gemini / openai / jina"
-              value={providerConfig.provider}
-            />
-          </label>
-          <label className="grid gap-1 text-xs font-medium text-muted-foreground">
-            Model
-            <input
-              className="h-10 rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none transition focus:ring-2 focus:ring-ring"
-              onChange={(event) => onProviderConfigChange({ ...providerConfig, model: event.target.value })}
-              placeholder="gemini/gemini-embedding-001"
-              value={providerConfig.model}
-            />
-          </label>
-          <label className="grid gap-1 text-xs font-medium text-muted-foreground">
-            API Key
-            <input
-              className="h-10 rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none transition focus:ring-2 focus:ring-ring"
-              onChange={(event) => onProviderConfigChange({ ...providerConfig, apiKey: event.target.value })}
-              placeholder="留空则使用后端 .env"
-              type="password"
-              value={providerConfig.apiKey ?? ""}
-            />
-          </label>
-          <label className="grid gap-1 text-xs font-medium text-muted-foreground">
-            Dimension
-            <input
-              className="h-10 rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none transition focus:ring-2 focus:ring-ring"
-              min={1}
-              onChange={(event) => onProviderConfigChange({ ...providerConfig, dimension: Number(event.target.value) })}
-              type="number"
-              value={providerConfig.dimension}
-            />
-          </label>
-          <label className="grid gap-1 text-xs font-medium text-muted-foreground md:col-span-2">
-            Base URL
-            <input
-              className="h-10 rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none transition focus:ring-2 focus:ring-ring"
-              onChange={(event) => onProviderConfigChange({ ...providerConfig, baseUrl: event.target.value })}
-              placeholder="OpenAI-compatible provider 可填写，Gemini 可留空"
-              value={providerConfig.baseUrl ?? ""}
-            />
-          </label>
-          <label className="grid gap-1 text-xs font-medium text-muted-foreground">
-            Timeout
-            <input
-              className="h-10 rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none transition focus:ring-2 focus:ring-ring"
-              min={5}
-              onChange={(event) =>
-                onProviderConfigChange({ ...providerConfig, timeoutSeconds: Number(event.target.value) })
-              }
-              type="number"
-              value={providerConfig.timeoutSeconds}
-            />
-          </label>
-        </div>
-
         <form className="grid gap-3 sm:grid-cols-[1fr_auto]" onSubmit={handleSubmit}>
           <input
             className="h-10 rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none transition focus:ring-2 focus:ring-ring"
@@ -131,7 +63,7 @@ export function RetrievalQueryPanel({ providerConfig, onProviderConfigChange }: 
         </form>
 
         <p className="text-xs leading-5 text-muted-foreground">
-          API Key 可临时填写并随本次请求发送；留空则从后端 .env 读取。入库和检索请使用同一 provider、model 和 dimension，避免向量空间不一致。
+          检索会使用设置页中的默认 embedding 配置。入库和检索必须保持同一 provider、model 和 768 维向量空间。
         </p>
 
         {error ? (

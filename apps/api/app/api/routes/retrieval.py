@@ -13,8 +13,12 @@ from app.schemas.qa import (
 from app.schemas.retrieval import RetrievedChunkResponse, RetrievalQueryRequest, RetrievalQueryResponse
 from app.services.llm.model_provider_service import (
     ModelProviderError,
-    normalize_chat_provider_config,
-    normalize_embedding_provider_config,
+)
+from app.services.models.provider_config_service import (
+    ProviderConfigError,
+    resolve_chat_provider_config,
+    resolve_embedding_provider_config,
+    resolve_web_search_config,
 )
 from app.services.rag.answer_service import AnswerServiceError, answer_literature_question
 from app.services.rag.retrieval_service import RetrievalServiceError, query_relevant_chunks
@@ -29,14 +33,7 @@ def query_retrieval(
     db: Session = Depends(get_db),
 ) -> RetrievalQueryResponse:
     try:
-        provider_config = normalize_embedding_provider_config(
-            provider=payload.provider_config.provider,
-            model=payload.provider_config.model,
-            api_key=payload.provider_config.api_key,
-            base_url=payload.provider_config.base_url,
-            dimension=payload.provider_config.dimension,
-            timeout_seconds=payload.provider_config.timeout_seconds,
-        )
+        provider_config = resolve_embedding_provider_config(db=db, config_id=payload.config_id)
         result = query_relevant_chunks(
             db=db,
             query=payload.query,
@@ -61,6 +58,11 @@ def query_retrieval(
             status_code=_status_code_for_error(error.code),
             detail={"code": error.code, "message": error.message},
         ) from error
+    except ProviderConfigError as error:
+        raise HTTPException(
+            status_code=_status_code_for_error(error.code),
+            detail={"code": error.code, "message": error.message},
+        ) from error
     except OperationalError as error:
         raise _database_unavailable_error() from error
 
@@ -71,21 +73,8 @@ def answer_literature(
     db: Session = Depends(get_db),
 ) -> LiteratureAnswerResponse:
     try:
-        embedding_provider_config = normalize_embedding_provider_config(
-            provider=payload.embedding_provider_config.provider,
-            model=payload.embedding_provider_config.model,
-            api_key=payload.embedding_provider_config.api_key,
-            base_url=payload.embedding_provider_config.base_url,
-            dimension=payload.embedding_provider_config.dimension,
-            timeout_seconds=payload.embedding_provider_config.timeout_seconds,
-        )
-        chat_provider_config = normalize_chat_provider_config(
-            provider=payload.chat_provider_config.provider,
-            model=payload.chat_provider_config.model,
-            api_key=payload.chat_provider_config.api_key,
-            base_url=payload.chat_provider_config.base_url,
-            timeout_seconds=payload.chat_provider_config.timeout_seconds,
-        )
+        embedding_provider_config = resolve_embedding_provider_config(db=db, config_id=payload.embedding_config_id)
+        chat_provider_config = resolve_chat_provider_config(db=db, config_id=payload.chat_config_id)
         result = answer_literature_question(
             db=db,
             question=payload.question,
@@ -93,7 +82,7 @@ def answer_literature(
             top_k=payload.top_k,
             embedding_provider_config=embedding_provider_config,
             chat_provider_config=chat_provider_config,
-            web_search_config=_web_search_config_from_payload(payload),
+            web_search_config=_web_search_config_from_payload(db=db, payload=payload),
         )
         return LiteratureAnswerResponse(
             question=result.question,
@@ -123,22 +112,28 @@ def answer_literature(
             status_code=_status_code_for_error(error.code),
             detail={"code": error.code, "message": error.message},
         ) from error
+    except ProviderConfigError as error:
+        raise HTTPException(
+            status_code=_status_code_for_error(error.code),
+            detail={"code": error.code, "message": error.message},
+        ) from error
     except OperationalError as error:
         raise _database_unavailable_error() from error
 
 
-def _web_search_config_from_payload(payload: LiteratureAnswerRequest) -> WebSearchConfig | None:
+def _web_search_config_from_payload(db: Session, payload: LiteratureAnswerRequest) -> WebSearchConfig | None:
     if payload.web_search_config is None:
         return None
 
-    return WebSearchConfig(
+    resolved_config = resolve_web_search_config(
+        db=db,
         enabled=payload.web_search_config.enabled,
-        provider=payload.web_search_config.provider,
-        api_key=payload.web_search_config.api_key,
         query=payload.web_search_config.query,
+        config_id=payload.web_search_config.config_id,
         count=payload.web_search_config.count,
         timeout_seconds=payload.web_search_config.timeout_seconds,
     )
+    return resolved_config.config if resolved_config else None
 
 
 def _database_unavailable_error() -> HTTPException:

@@ -7,41 +7,15 @@ import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader } from "@/components/ui/Card";
 import { answerLiteratureQuestion } from "../services/qaService";
 import type { LiteratureAnswerResponse } from "../types/qa";
-import type { EmbeddingProviderConfig } from "../types/retrieval";
 import type { WebSearchConfig } from "../types/search";
-
-type ChatProviderConfig = {
-  provider: string;
-  model: string;
-  apiKey: string;
-  baseUrl: string;
-  timeoutSeconds: number;
-};
 
 export function LiteratureQaPanel() {
   const [question, setQuestion] = useState("");
   const [answerResult, setAnswerResult] = useState<LiteratureAnswerResponse | null>(null);
   const [isAnswering, setIsAnswering] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [embeddingProviderConfig, setEmbeddingProviderConfig] = useState<EmbeddingProviderConfig>({
-    provider: "gemini",
-    model: "gemini/gemini-embedding-001",
-    apiKey: "",
-    baseUrl: "",
-    dimension: 768,
-    timeoutSeconds: 30,
-  });
-  const [chatProviderConfig, setChatProviderConfig] = useState<ChatProviderConfig>({
-    provider: "deepseek",
-    model: "deepseek/deepseek-chat",
-    apiKey: "",
-    baseUrl: "",
-    timeoutSeconds: 60,
-  });
   const [webSearchConfig, setWebSearchConfig] = useState<WebSearchConfig>({
     enabled: false,
-    provider: "brave",
-    apiKey: "",
     query: "",
     count: 5,
     timeoutSeconds: 20,
@@ -62,8 +36,6 @@ export function LiteratureQaPanel() {
       const nextAnswer = await answerLiteratureQuestion({
         question: normalizedQuestion,
         topK: 8,
-        embeddingProviderConfig,
-        chatProviderConfig,
         webSearchConfig,
       });
       setAnswerResult(nextAnswer);
@@ -84,7 +56,7 @@ export function LiteratureQaPanel() {
           </div>
           <h2 className="mt-3 text-2xl font-semibold text-foreground">向资料库提问</h2>
           <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
-            AI 会先检索已向量化的文献片段，再基于来源编号生成答案。云端模型只接收问题和命中的片段，不接收整篇 PDF。
+            AI 会使用设置页中的默认 embedding、chat 和可选 search 配置。云端模型只接收问题和命中的片段，不接收整篇 PDF。
           </p>
         </div>
         <div className="hidden h-11 w-11 flex-none items-center justify-center rounded-xl bg-primary text-primary-foreground sm:flex">
@@ -92,73 +64,6 @@ export function LiteratureQaPanel() {
         </div>
       </CardHeader>
       <CardContent className="space-y-5">
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-          <ProviderInput
-            label="Embedding Provider"
-            onChange={(value) => setEmbeddingProviderConfig({ ...embeddingProviderConfig, provider: value })}
-            placeholder="gemini / openai / jina"
-            value={embeddingProviderConfig.provider}
-          />
-          <ProviderInput
-            label="Embedding Model"
-            onChange={(value) => setEmbeddingProviderConfig({ ...embeddingProviderConfig, model: value })}
-            placeholder="gemini/gemini-embedding-001"
-            value={embeddingProviderConfig.model}
-          />
-          <ProviderInput
-            label="Chat Provider"
-            onChange={(value) => setChatProviderConfig({ ...chatProviderConfig, provider: value })}
-            placeholder="deepseek / openai"
-            value={chatProviderConfig.provider}
-          />
-          <ProviderInput
-            label="Chat Model"
-            onChange={(value) => setChatProviderConfig({ ...chatProviderConfig, model: value })}
-            placeholder="deepseek/deepseek-chat"
-            value={chatProviderConfig.model}
-          />
-          <ProviderInput
-            isSecret
-            label="Embedding API Key"
-            onChange={(value) => setEmbeddingProviderConfig({ ...embeddingProviderConfig, apiKey: value })}
-            placeholder="留空则使用后端 .env"
-            value={embeddingProviderConfig.apiKey ?? ""}
-          />
-          <ProviderInput
-            isSecret
-            label="Chat API Key"
-            onChange={(value) => setChatProviderConfig({ ...chatProviderConfig, apiKey: value })}
-            placeholder="留空则使用后端 .env"
-            value={chatProviderConfig.apiKey ?? ""}
-          />
-          <ProviderInput
-            label="Embedding Base URL"
-            onChange={(value) => setEmbeddingProviderConfig({ ...embeddingProviderConfig, baseUrl: value })}
-            placeholder="可留空"
-            value={embeddingProviderConfig.baseUrl ?? ""}
-          />
-          <ProviderInput
-            label="Chat Base URL"
-            onChange={(value) => setChatProviderConfig({ ...chatProviderConfig, baseUrl: value })}
-            placeholder="可留空"
-            value={chatProviderConfig.baseUrl}
-          />
-          <NumberInput
-            label="Dimension"
-            max={4096}
-            min={1}
-            onChange={(value) => setEmbeddingProviderConfig({ ...embeddingProviderConfig, dimension: value })}
-            value={embeddingProviderConfig.dimension}
-          />
-          <NumberInput
-            label="Chat Timeout"
-            max={180}
-            min={5}
-            onChange={(value) => setChatProviderConfig({ ...chatProviderConfig, timeoutSeconds: value })}
-            value={chatProviderConfig.timeoutSeconds}
-          />
-        </div>
-
         <section className="space-y-3 rounded-lg border border-border bg-muted/30 p-4">
           <label className="flex items-center justify-between gap-4 text-sm font-medium text-foreground">
             <span className="flex items-center gap-2">
@@ -174,19 +79,6 @@ export function LiteratureQaPanel() {
           </label>
           {webSearchConfig.enabled ? (
             <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-              <ProviderInput
-                label="Search Provider"
-                onChange={(value) => setWebSearchConfig({ ...webSearchConfig, provider: value })}
-                placeholder="brave"
-                value={webSearchConfig.provider}
-              />
-              <ProviderInput
-                isSecret
-                label="Brave API Key"
-                onChange={(value) => setWebSearchConfig({ ...webSearchConfig, apiKey: value })}
-                placeholder="留空则使用后端 .env"
-                value={webSearchConfig.apiKey ?? ""}
-              />
               <NumberInput
                 label="Search Count"
                 max={10}
@@ -201,7 +93,7 @@ export function LiteratureQaPanel() {
                 onChange={(value) => setWebSearchConfig({ ...webSearchConfig, timeoutSeconds: value })}
                 value={webSearchConfig.timeoutSeconds}
               />
-              <label className="grid gap-1 text-xs font-medium text-muted-foreground md:col-span-2 xl:col-span-4">
+              <label className="grid gap-1 text-xs font-medium text-muted-foreground md:col-span-2">
                 Search Query
                 <input
                   className="h-10 rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none transition focus:ring-2 focus:ring-ring"
@@ -231,7 +123,7 @@ export function LiteratureQaPanel() {
 
         <div className="flex items-start gap-3 rounded-lg border border-border bg-muted/45 px-4 py-3 text-xs leading-5 text-muted-foreground">
           <ShieldCheck aria-hidden="true" className="mt-0.5 h-4 w-4 flex-none text-primary" />
-          API Key 可临时填写并随本次请求发送到本地后端；留空则从后端 .env 读取。联网搜索只发送搜索 query，不发送整篇 PDF。
+          API Key 不随业务请求发送；后端会根据设置页默认配置读取 .env 中的密钥。联网搜索只发送 query，不发送整篇 PDF。
         </div>
 
         {error ? (
@@ -244,29 +136,6 @@ export function LiteratureQaPanel() {
         {answerResult ? <AnswerResult result={answerResult} /> : null}
       </CardContent>
     </Card>
-  );
-}
-
-type ProviderInputProps = {
-  isSecret?: boolean;
-  label: string;
-  onChange: (value: string) => void;
-  placeholder: string;
-  value: string;
-};
-
-function ProviderInput({ isSecret = false, label, onChange, placeholder, value }: ProviderInputProps) {
-  return (
-    <label className="grid gap-1 text-xs font-medium text-muted-foreground">
-      {label}
-      <input
-        className="h-10 rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none transition focus:ring-2 focus:ring-ring"
-        onChange={(event) => onChange(event.target.value)}
-        placeholder={placeholder}
-        type={isSecret ? "password" : "text"}
-        value={value}
-      />
-    </label>
   );
 }
 

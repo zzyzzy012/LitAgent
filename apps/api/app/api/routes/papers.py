@@ -17,7 +17,8 @@ from app.schemas.papers import (
     PaperUploadFailure,
 )
 from app.schemas.retrieval import PaperEmbeddingBuildRequest, PaperEmbeddingBuildResponse
-from app.services.llm.model_provider_service import ModelProviderError, normalize_embedding_provider_config
+from app.services.llm.model_provider_service import ModelProviderError
+from app.services.models.provider_config_service import ProviderConfigError, resolve_embedding_provider_config
 from app.services.rag.embedding_service import EmbeddingServiceError, build_paper_embeddings
 from app.services.rag.paper_chunk_service import (
     PaperChunkError,
@@ -193,14 +194,7 @@ def build_embeddings(
     db: Session = Depends(get_db),
 ) -> PaperEmbeddingBuildResponse:
     try:
-        provider_config = normalize_embedding_provider_config(
-            provider=payload.provider_config.provider,
-            model=payload.provider_config.model,
-            api_key=payload.provider_config.api_key,
-            base_url=payload.provider_config.base_url,
-            dimension=payload.provider_config.dimension,
-            timeout_seconds=payload.provider_config.timeout_seconds,
-        )
+        provider_config = resolve_embedding_provider_config(db=db, config_id=payload.config_id)
         result = build_paper_embeddings(db=db, paper_id=paper_id, provider_config=provider_config)
         return PaperEmbeddingBuildResponse(
             paper_id=result.paper_id,
@@ -216,6 +210,11 @@ def build_embeddings(
             detail={"code": error.code, "message": error.message},
         ) from error
     except ModelProviderError as error:
+        raise HTTPException(
+            status_code=_status_code_for_error(error.code),
+            detail={"code": error.code, "message": error.message},
+        ) from error
+    except ProviderConfigError as error:
         raise HTTPException(
             status_code=_status_code_for_error(error.code),
             detail={"code": error.code, "message": error.message},
