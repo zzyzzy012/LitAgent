@@ -1,13 +1,11 @@
 import { FileText, Home, Leaf, Settings } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { Badge } from "@/components/ui/Badge";
 import { cn } from "@/lib/utils";
 
 type AppShellProps = {
   children: ReactNode;
   currentPath?: "home" | "papers" | "settings";
-  status?: "online" | "offline";
 };
 
 const navigationItems = [
@@ -31,7 +29,7 @@ const navigationItems = [
   },
 ] as const;
 
-export function AppShell({ children, currentPath = "home", status = "online" }: AppShellProps) {
+export function AppShell({ children, currentPath = "home" }: AppShellProps) {
   return (
     <div className="min-h-screen bg-background">
       <aside className="fixed inset-y-0 left-0 z-20 hidden w-20 border-r border-border bg-card/80 backdrop-blur-xl lg:flex lg:flex-col lg:items-center lg:py-5">
@@ -67,14 +65,13 @@ export function AppShell({ children, currentPath = "home", status = "online" }: 
 
       <div className="lg:pl-20">
         <header className="sticky top-0 z-10 border-b border-border bg-background/85 px-5 py-4 backdrop-blur-xl sm:px-8 lg:px-10">
-          <div className="mx-auto flex max-w-7xl items-center justify-between gap-4">
+          <div className="mx-auto flex max-w-7xl items-center">
             <div>
               <p className="text-sm font-semibold text-foreground">LitAgent</p>
-              <p className="text-xs text-muted-foreground">Local-first academic writing workspace</p>
+              <p className="text-xs text-muted-foreground">
+                本地运行，面向学术论文、小论文、课程论文和研究报告写作的文献写作 Agent
+              </p>
             </div>
-            <Badge variant={status === "online" ? "default" : "outline"}>
-              {status === "online" ? "Online" : "Offline"}
-            </Badge>
           </div>
         </header>
 

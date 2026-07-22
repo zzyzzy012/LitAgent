@@ -299,10 +299,9 @@ export function PaperUploadPanel() {
     <div className="grid gap-5">
       <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <Badge variant="muted">Papers</Badge>
-          <h1 className="mt-4 text-3xl font-semibold tracking-normal text-foreground sm:text-5xl">资料库</h1>
+          <h1 className="text-3xl font-semibold tracking-normal text-foreground sm:text-5xl">资料库</h1>
           <p className="mt-3 max-w-3xl text-sm leading-7 text-muted-foreground">
-            这里专门管理上传资料。PDF 上传后会进入后端处理队列，页面关闭后仍会继续解析、切分并写入向量库。
+            管理上传资料，对资料进行解析、切分、入库处理。
           </p>
         </div>
         <Button disabled={isLoading || isUploading} onClick={() => void refreshPapers()} variant="outline">
@@ -314,8 +313,7 @@ export function PaperUploadPanel() {
       <Card className="overflow-hidden">
         <CardHeader className="flex-row items-center justify-between">
           <div>
-            <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Import</p>
-            <h2 className="mt-2 text-xl font-semibold text-foreground">批量上传资料</h2>
+            <h2 className="text-xl font-semibold text-foreground">批量上传资料</h2>
           </div>
           <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-primary text-primary-foreground">
             <Upload aria-hidden="true" className="h-5 w-5" />
@@ -357,8 +355,7 @@ export function PaperUploadPanel() {
         <CardHeader className="gap-4">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div>
-              <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Archive</p>
-              <h2 className="mt-2 text-xl font-semibold text-foreground">资料文件</h2>
+              <h2 className="text-xl font-semibold text-foreground">资料文件</h2>
             </div>
             <div className="flex flex-wrap gap-2">
               <Badge variant="outline">{papers.length} files</Badge>

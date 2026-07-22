@@ -3,7 +3,6 @@
 import { FormEvent, KeyboardEvent, useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
-  Bot,
   Edit3,
   FileText,
   Globe2,
@@ -254,7 +253,7 @@ export function LiteratureQaPanel() {
   }
 
   return (
-    <div className="grid h-[calc(100vh-238px)] min-h-[620px] gap-4 lg:grid-cols-[280px_minmax(0,1fr)_220px]">
+    <div className="grid h-[calc(100vh-128px)] min-h-[620px] gap-4 lg:grid-cols-[280px_minmax(0,1fr)_220px]">
       <ConversationSidebar
         activeConversationId={activeConversationId}
         conversations={conversations}
@@ -274,23 +273,8 @@ export function LiteratureQaPanel() {
       />
 
       <section className="flex min-h-0 flex-col rounded-lg border border-border bg-card">
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-5 py-4">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="muted">全局资料库问答</Badge>
-              <Badge variant="outline">RAG</Badge>
-              {webSearchEnabled ? <Badge variant="outline">联网搜索</Badge> : null}
-            </div>
-            <h2 className="mt-3 text-xl font-semibold text-foreground">
-              {activeConversation?.title ?? "新会话"}
-            </h2>
-            <p className="mt-1 text-sm leading-6 text-muted-foreground">
-              AI 会检索资料库；开启联网搜索时，搜索词固定为你的问题。
-            </p>
-          </div>
-          <div className="flex h-10 w-10 items-center justify-center rounded-md bg-primary text-primary-foreground">
-            <Bot aria-hidden="true" className="h-5 w-5" />
-          </div>
+        <div className="border-b border-border px-5 py-4">
+          <h2 className="text-xl font-semibold text-foreground">{activeConversation?.title ?? "新会话"}</h2>
         </div>
 
         <MessageList isLoading={isLoading} isSending={isSending} messages={conversationDetail?.messages ?? []} />

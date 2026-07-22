@@ -1,8 +1,7 @@
 "use client";
 
 import { FormEvent, ReactNode, useEffect, useMemo, useState } from "react";
-import { AlertCircle, CheckCircle2, Eye, RefreshCw, RotateCcw, Save, Settings2 } from "lucide-react";
-import { Badge } from "@/components/ui/Badge";
+import { AlertCircle, CheckCircle2, Eye, RefreshCw, RotateCcw, Save } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader } from "@/components/ui/Card";
 import {
@@ -25,7 +24,6 @@ const usageCopy: Record<
   ModelConfigUsageType,
   {
     title: string;
-    eyebrow: string;
     guide: string;
     modelLabel: string;
     modelHelp: string;
@@ -36,10 +34,8 @@ const usageCopy: Record<
 > = {
   chat: {
     title: "Chat Provider",
-    eyebrow: "CHAT",
-    guide:
-      "Chat 模型负责论文问答、写作草稿、引用解释和后续 Agent 推理。这里配置默认对话模型；业务页只发送问题和检索命中的片段，不再携带 API Key。",
-    modelLabel: "Chat Model",
+    guide: "Chat 模型负责论文问答、写作草稿、引用解释和后续 Agent 推理。",
+    modelLabel: "Chat 模型 Chat Model",
     modelHelp: "示例：deepseek/deepseek-chat、openai/gpt-4.1-mini、ollama/qwen2.5:7b。",
     defaultProvider: "deepseek",
     defaultEnv: "DATABASE_ENCRYPTED_API_KEY",
@@ -47,10 +43,9 @@ const usageCopy: Record<
   },
   embedding: {
     title: "Embedding Provider",
-    eyebrow: "EMBEDDING",
     guide:
-      "Embedding 模型负责把文献 chunk 转成向量，用于 pgvector 相似度检索。初版数据库固定 VECTOR(768)，这里固定为 768 维；入库和检索必须使用同一配置。",
-    modelLabel: "Embedding Model",
+      "Embedding 模型负责把文献 chunk 转成向量，用于 pgvector 相似度检索，初版数据库固定 VECTOR(768)，也就是 768 维，入库和检索必须使用同一配置。",
+    modelLabel: "Embedding 模型 Embedding Model",
     modelHelp: "示例：gemini/gemini-embedding-001、jina/jina-embeddings-v2-base-zh、ollama/nomic-embed-text。",
     defaultProvider: "gemini",
     defaultEnv: "DATABASE_ENCRYPTED_API_KEY",
@@ -58,10 +53,8 @@ const usageCopy: Record<
   },
   search: {
     title: "Search Provider",
-    eyebrow: "SEARCH",
-    guide:
-      "Search provider 用于联网补充资料。搜索只发送 query，不发送整篇 PDF 或完整草稿。当前 Brave 已接入，其他搜索供应商先作为配置预设，后续可扩展 adapter。",
-    modelLabel: "Search Service",
+    guide: "Search provider 用于联网补充资料。",
+    modelLabel: "搜索服务 Search Service",
     modelHelp: "示例：brave-search、semantic-scholar、serpapi、tavily。",
     defaultProvider: "brave",
     defaultEnv: "DATABASE_ENCRYPTED_API_KEY",
@@ -143,12 +136,9 @@ export function ModelSettingsPanel() {
     <div className="grid gap-5">
       <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <Badge variant="muted">Settings</Badge>
-          <h1 className="mt-4 text-3xl font-semibold tracking-normal text-foreground sm:text-5xl">
-            模型与搜索供应商
-          </h1>
-          <p className="mt-3 max-w-3xl text-sm leading-7 text-muted-foreground">
-            三类配置分别控制问答生成、文献向量检索和联网搜索。API Key 会发送到本地后端加密后写入数据库，前端不会回显明文。
+          <h1 className="text-3xl font-semibold tracking-normal text-foreground sm:text-5xl">模型配置</h1>
+          <p className="mt-3 max-w-none text-sm leading-7 text-muted-foreground">
+            embedding、chat、search模型配置分别控制文献向量检索、问答生成和联网搜索。
           </p>
         </div>
         <Button disabled={isLoading} onClick={() => void refreshSettings()} variant="outline">
@@ -261,19 +251,10 @@ function UsageConfigPanel({
   return (
     <Card>
       <CardHeader className="gap-4">
-        <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
-          <div>
-            <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">{copy.eyebrow}</p>
-            <h2 className="mt-2 text-2xl font-semibold text-foreground">{copy.title}</h2>
+        <div>
+          <div className="max-w-none">
+            <h2 className="text-2xl font-semibold text-foreground">{copy.title}</h2>
             <p className="mt-3 max-w-4xl text-sm leading-7 text-muted-foreground">{copy.guide}</p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Badge variant={config?.hasApiKey ? "outline" : "muted"}>
-              {config?.hasApiKey ? "Key saved" : "Need key"}
-            </Badge>
-            <Badge variant={isEditing ? "outline" : config ? "default" : "outline"}>
-              {isEditing ? "Editing" : config ? "Configured" : "Not configured"}
-            </Badge>
           </div>
         </div>
       </CardHeader>
@@ -283,13 +264,13 @@ function UsageConfigPanel({
         ) : null}
 
         <form className="grid gap-4" onSubmit={handleSubmit}>
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div className="grid gap-4">
             <Field
               help="选择供应商预设会自动填入推荐模型和 base url。自定义服务请选择 Custom OpenAI Compatible。"
-              label="Provider"
+              label="供应商 Provider"
             >
               <select
-                className="h-10 rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring disabled:bg-muted/50"
+                className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring disabled:bg-muted/50"
                 disabled={!isEditing}
                 onChange={(event) => applyProviderTemplate(event.target.value)}
                 value={formState.provider}
@@ -303,7 +284,7 @@ function UsageConfigPanel({
               </select>
             </Field>
 
-            <Field help="仅用于界面展示，建议写成厂商和用途，例如 DeepSeek Chat 或 Jina Embedding。" label="Display Name">
+            <Field help="仅用于界面展示，建议写成厂商和用途，例如 DeepSeek Chat 或 Jina Embedding。" label="显示名称 Display Name">
               <TextInput
                 disabled={!isEditing}
                 onChange={(value) => setFormState({ ...formState, displayName: value })}
@@ -321,7 +302,7 @@ function UsageConfigPanel({
 
             <Field
               help="保存时会加密写入数据库；已保存的 Key 不会回显。更新配置时留空表示保留原 Key。Ollama 本地模型可留空。"
-              label="API Key"
+              label="API 密钥 API Key"
             >
               <TextInput
                 disabled={!isEditing}
@@ -332,7 +313,7 @@ function UsageConfigPanel({
               />
             </Field>
 
-            <Field help="官方云服务通常可留空；Ollama 或 OpenAI-compatible 自定义服务需要填写服务地址。" label="Base URL">
+            <Field help="官方云服务通常可留空；Ollama 或 OpenAI-compatible 自定义服务需要填写服务地址。" label="基础地址 Base URL">
               <TextInput
                 disabled={!isEditing}
                 onChange={(value) => setFormState({ ...formState, baseUrl: value })}
@@ -340,7 +321,7 @@ function UsageConfigPanel({
               />
             </Field>
 
-            <Field help="外部服务超时时间。联网搜索建议短一些，长文本生成可稍长。" label="Timeout Seconds">
+            <Field help="外部服务超时时间。联网搜索建议短一些，长文本生成可稍长。" label="超时时间 Timeout Seconds">
               <NumberInput
                 disabled={!isEditing}
                 max={180}
@@ -351,7 +332,7 @@ function UsageConfigPanel({
             </Field>
 
             {usageType === "embedding" ? (
-              <Field help="初版固定 768，对应 PostgreSQL pgvector 的 VECTOR(768)。" label="Embedding Dimension">
+              <Field help="初版固定 768，对应 PostgreSQL pgvector 的 VECTOR(768)。" label="向量维度 Embedding Dimension">
                 <NumberInput disabled max={768} min={768} onChange={() => undefined} value={768} />
               </Field>
             ) : null}
@@ -396,7 +377,6 @@ function UsageConfigPanel({
                 </>
               ) : (
                 <Button onClick={onEdit} size="sm" type="button" variant="outline">
-                  <Settings2 aria-hidden="true" className="h-4 w-4" />
                   更新配置
                 </Button>
               )}
@@ -443,7 +423,7 @@ function TextInput({
 }) {
   return (
     <input
-      className="h-10 rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none transition focus:ring-2 focus:ring-ring disabled:bg-muted/50"
+      className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none transition focus:ring-2 focus:ring-ring disabled:bg-muted/50"
       disabled={disabled}
       onChange={(event) => onChange(event.target.value)}
       placeholder={placeholder}
@@ -468,7 +448,7 @@ function NumberInput({
 }) {
   return (
     <input
-      className="h-10 rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none transition focus:ring-2 focus:ring-ring disabled:bg-muted/50"
+      className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground outline-none transition focus:ring-2 focus:ring-ring disabled:bg-muted/50"
       disabled={disabled}
       max={max}
       min={min}
