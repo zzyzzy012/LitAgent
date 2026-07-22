@@ -113,3 +113,109 @@ export type LiteratureAnswerApiRequest = {
   chat_config_id: string | null;
   web_search_config: WebSearchConfigApiRequest | null;
 };
+
+export type QaConversationSummary = {
+  id: string;
+  title: string;
+  status: string;
+  lastMessageAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  messageCount: number;
+};
+
+export type QaMessageStatus = "completed" | "generating" | "failed";
+export type QaMessageRole = "user" | "assistant";
+
+export type QaMessage = {
+  id: string;
+  conversationId: string;
+  role: QaMessageRole;
+  content: string;
+  status: QaMessageStatus;
+  webSearchEnabled: boolean;
+  webSearchQuery: string | null;
+  topK: number | null;
+  embeddingConfigId: string | null;
+  chatConfigId: string | null;
+  retrieval: AnswerRetrievalMetadata | null;
+  limitations: string[];
+  errorCode: string | null;
+  errorMessage: string | null;
+  sources: AnswerSource[];
+  evidenceMap: EvidenceMapItem[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type QaConversationDetail = {
+  conversation: QaConversationSummary;
+  messages: QaMessage[];
+};
+
+export type QaConversationListApiResponse = {
+  conversations: QaConversationSummaryApiResponse[];
+};
+
+export type QaConversationCreateApiResponse = {
+  conversation: QaConversationSummaryApiResponse;
+};
+
+export type QaConversationUpdateApiResponse = {
+  conversation: QaConversationSummaryApiResponse;
+};
+
+export type QaConversationDeleteApiResponse = {
+  conversation_id: string;
+  deleted: boolean;
+};
+
+export type QaConversationDetailApiResponse = {
+  conversation: QaConversationSummaryApiResponse;
+  messages: QaMessageApiResponse[];
+};
+
+export type QaConversationMessageCreateApiResponse = QaConversationDetailApiResponse;
+
+export type QaConversationSummaryApiResponse = {
+  id: string;
+  title: string;
+  status: string;
+  last_message_at: string | null;
+  created_at: string;
+  updated_at: string;
+  message_count: number;
+};
+
+export type QaMessageApiResponse = {
+  id: string;
+  conversation_id: string;
+  role: QaMessageRole;
+  content: string;
+  status: QaMessageStatus;
+  web_search_enabled: boolean;
+  web_search_query: string | null;
+  top_k: number | null;
+  embedding_config_id: string | null;
+  chat_config_id: string | null;
+  retrieval: AnswerRetrievalMetadataApiResponse | null;
+  limitations: string[];
+  error_code: string | null;
+  error_message: string | null;
+  sources: AnswerSourceApiResponse[];
+  evidence_map: EvidenceMapItemApiResponse[];
+  created_at: string;
+  updated_at: string;
+};
+
+export type CreateQaConversationMessageRequest = {
+  question: string;
+  paperIds?: string[] | null;
+  topK?: number;
+  embeddingConfigId?: string | null;
+  chatConfigId?: string | null;
+  webSearchEnabled: boolean;
+  webSearchConfigId?: string | null;
+  webSearchCount?: number;
+  webSearchTimeoutSeconds?: number;
+};
