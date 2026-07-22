@@ -34,6 +34,7 @@ def build_paper_embeddings(
     paper_id: str,
     provider_config: EmbeddingProviderConfig,
 ) -> PaperEmbeddingBuildResult:
+    # embedding 入库只处理已解析并已切分的资料，向量表保存模型和维度，避免不同配置混用。
     paper = _get_parsed_paper(db=db, paper_id=paper_id)
     chunks = _list_chunks(db=db, paper_id=paper.id)
     if not chunks:
@@ -46,6 +47,7 @@ def build_paper_embeddings(
 
     try:
         embedding_result = embed_texts([chunk.chunk_text for chunk in chunks_to_embed], provider_config)
+        # 同一 paper、provider、model 重新入库前先删除旧向量，保证检索只命中当前这套配置的数据。
         db.execute(
             delete(PaperEmbedding).where(
                 PaperEmbedding.paper_id == paper.id,

@@ -18,6 +18,7 @@ class PaperDeleteError(Exception):
 
 
 def delete_paper(db: Session, paper_id: str) -> str:
+    # 删除资料会同时清理本地文件和数据库级联数据；运行中的 ingest job 会阻止删除，避免任务读写中途丢文件。
     try:
         paper = get_paper(db=db, paper_id=paper_id)
     except PaperUploadError as error:

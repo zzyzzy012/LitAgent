@@ -22,6 +22,7 @@ from app.services.models.provider_config_service import (
 router = APIRouter(prefix="/model-configs", tags=["model-configs"])
 
 
+# provider 目录是前端表单预设，不代表用户已经配置了这些供应商的密钥。
 @router.get("/providers", response_model=ProviderCatalogResponse)
 def get_provider_catalog() -> ProviderCatalogResponse:
     return ProviderCatalogResponse(providers=list_provider_catalog())
@@ -38,6 +39,7 @@ def get_model_configs(
         raise _database_unavailable_error() from error
 
 
+# 创建模型配置时 API Key 会交给 service 加密保存，route 不读取、不记录也不回显明文。
 @router.post("", response_model=ModelConfigResponse, status_code=status.HTTP_201_CREATED)
 def create_config(
     payload: ModelConfigCreateRequest,
@@ -57,6 +59,7 @@ def create_config(
         raise _database_unavailable_error() from error
 
 
+# 更新配置时空 API Key 表示保留旧密钥，避免用户看不到明文时被迫重复输入。
 @router.patch("/{config_id}", response_model=ModelConfigResponse)
 def update_config(
     config_id: str,

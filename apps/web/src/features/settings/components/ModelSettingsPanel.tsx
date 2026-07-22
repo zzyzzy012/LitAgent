@@ -20,6 +20,10 @@ import type {
 
 const usageOrder: ModelConfigUsageType[] = ["chat", "embedding", "search"];
 
+/**
+ * 三类模型配置对应三条不同业务链路：生成回答、向量检索、联网搜索。
+ * 文案和默认值集中在这里，避免表单里散落各 provider 的说明。
+ */
 const usageCopy: Record<
   ModelConfigUsageType,
   {
@@ -62,6 +66,7 @@ const usageCopy: Record<
   },
 };
 
+// 设置页只管理模型配置的前端表单状态；API Key 会提交到本地后端加密保存，前端不会回显明文。
 export function ModelSettingsPanel() {
   const [configs, setConfigs] = useState<ModelConfig[]>([]);
   const [providers, setProviders] = useState<ProviderCatalogItem[]>([]);
@@ -75,6 +80,7 @@ export function ModelSettingsPanel() {
     void refreshSettings();
   }, []);
 
+  // 配置和 provider 目录一起加载，provider 目录用于给不同用途提供可选预设和示例模型。
   async function refreshSettings() {
     setIsLoading(true);
     setError(null);
@@ -103,6 +109,7 @@ export function ModelSettingsPanel() {
       const savedConfig = configId
         ? await updateModelConfig(configId, request)
         : await createModelConfig({ ...request, isDefault: true });
+      // 每个用途只保留一个默认配置，业务页后续按用途读取默认模型。
       if (!savedConfig.isDefault) {
         await setDefaultModelConfig(savedConfig.id);
       }
@@ -173,6 +180,7 @@ export function ModelSettingsPanel() {
   );
 }
 
+// 单个用途的配置卡片：负责 provider 模板填充、表单编辑态，以及保存时的最小校验。
 function UsageConfigPanel({
   config,
   isEditing,
@@ -213,6 +221,7 @@ function UsageConfigPanel({
       return;
     }
 
+    // 选择 provider 后填充推荐模型、base_url 和维度；API Key 始终清空，避免把旧密钥误提交给新供应商。
     setFormState({
       ...formState,
       provider: provider.provider,
@@ -231,6 +240,7 @@ function UsageConfigPanel({
       ...formState,
       isDefault: true,
       isEnabled: true,
+      // 当前数据库向量字段固定 768 维，前端保存时也强制对齐，避免入库和检索维度不一致。
       embeddingDimension: usageType === "embedding" ? 768 : null,
     });
   }
@@ -241,6 +251,7 @@ function UsageConfigPanel({
   }
 
   const currentProvider = providers.find((provider) => provider.provider === formState.provider);
+  // 已有配置允许不重新填写 API Key；新建云端配置必须填写密钥，Ollama 本地模型例外。
   const canSave =
     !isSaving &&
     formState.provider.trim().length > 0 &&
@@ -467,6 +478,7 @@ function findDefaultConfig(configs: ModelConfig[], usageType: ModelConfigUsageTy
   );
 }
 
+// 表单状态从后端配置恢复时不带 API Key 明文，只保留 hasApiKey 状态供界面提示。
 function configToFormState(config: ModelConfig | null, usageType: ModelConfigUsageType): ModelConfigCreateRequest {
   const copy = usageCopy[usageType];
   if (config) {
@@ -500,6 +512,7 @@ function configToFormState(config: ModelConfig | null, usageType: ModelConfigUsa
   };
 }
 
+// Provider 目录可能同时支持 chat、embedding、search，这里按用途选择合适的示例模型。
 function modelNameForProvider(provider: ProviderCatalogItem, usageType: ModelConfigUsageType): string {
   if (usageType === "embedding") {
     return provider.exampleEmbeddingModel ?? "";

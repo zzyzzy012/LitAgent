@@ -29,6 +29,10 @@ const navigationItems = [
   },
 ] as const;
 
+/**
+ * 全局应用壳只负责固定导航、顶部品牌信息和页面内容容器。
+ * 各页面的业务数据加载和交互逻辑放在 features 目录，避免 layout 组件变成业务入口。
+ */
 export function AppShell({ children, currentPath = "home" }: AppShellProps) {
   return (
     <div className="min-h-screen bg-background">

@@ -8,6 +8,7 @@ out/
 # Python
 __pycache__/
 *.py[cod]
+__init__.py
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
@@ -43,6 +44,9 @@ storage/keys/*
 !storage/uploads/.gitkeep
 !storage/extracted/.gitkeep
 !storage/exports/.gitkeep
+
+# Local AI coding notes
+AICoding/
 
 # Vercel
 .vercel/

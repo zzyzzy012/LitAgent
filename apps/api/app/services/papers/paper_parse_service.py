@@ -48,6 +48,12 @@ class PaperParseResult:
 
 
 def parse_paper(db: Session, paper_id: str) -> Paper:
+    """解析 PDF 并保存 RAG 可追溯来源结构。
+
+    解析阶段负责从原始 PDF 提取页级文本、章节、chunk，并把解析结果快照写入本地 extracted 目录；
+    后续 RAG 依赖这里保存的页码、章节和解析质量，不直接使用没有来源信息的纯文本。
+    """
+
     paper = _get_pdf_paper(db=db, paper_id=paper_id)
 
     try:
@@ -175,6 +181,7 @@ def _extract_pdf_pages(file_path: Path) -> list[ParsedPage]:
 
 
 def _extract_sections(pages: list[ParsedPage]) -> list[ParsedSection]:
+    # 章节识别是启发式能力：优先识别 Markdown 标题和编号标题，识别不到时退回单一 Document 章节。
     sections: list[ParsedSection] = []
     for page in pages:
         for line in page.text.splitlines():
@@ -229,6 +236,7 @@ def _build_chunks(pages: list[ParsedPage], sections: list[ParsedSection]) -> lis
 
 
 def _overall_quality(chunks: list[RagChunk], sections: list[ParsedSection]) -> str:
+    # 解析质量是给后续问答和人工复核看的粗粒度标记，不代表对文献内容正确性的判断。
     if not chunks:
         return "low"
 
@@ -243,6 +251,7 @@ def _overall_quality(chunks: list[RagChunk], sections: list[ParsedSection]) -> s
 
 
 def _write_parsed_markdown(paper_id: str, markdown: str) -> str:
+    # 解析出的 Markdown 只返回相对 storage key，避免把本地绝对路径暴露到前端。
     storage_root = Path(settings.extracted_storage_dir).resolve()
     paper_dir = (storage_root / paper_id).resolve()
     target_path = (paper_dir / "parsed.md").resolve()
@@ -261,6 +270,7 @@ def _replace_parse_rows(
     sections: list[ParsedSection],
     chunks: list[RagChunk],
 ) -> None:
+    # 重新解析会替换旧章节和 chunk，保证数据库里只保留当前解析结果对应的一套来源结构。
     db.execute(delete(PaperChunk).where(PaperChunk.paper_id == paper.id))
     db.execute(delete(PaperSection).where(PaperSection.paper_id == paper.id))
 

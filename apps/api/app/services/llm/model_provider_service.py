@@ -56,6 +56,7 @@ def normalize_embedding_provider_config(
     dimension: int,
     timeout_seconds: int,
 ) -> EmbeddingProviderConfig:
+    # 规范化 embedding 配置时就检查模型、密钥和维度，避免到写入 pgvector 时才失败。
     normalized_provider = provider.strip()
     normalized_model = model.strip()
     normalized_base_url = base_url.strip() if base_url else None
@@ -116,6 +117,7 @@ def _resolve_provider_api_key(provider: str, request_api_key: str | None) -> str
 
 
 def embed_texts(texts: list[str], config: EmbeddingProviderConfig) -> EmbeddingResult:
+    # embedding 结果数量、维度和输入数量必须严格一致，否则不能写入向量库。
     cleaned_texts = [text.strip() for text in texts if text.strip()]
     if not cleaned_texts:
         raise ModelProviderError("EMBEDDING_TEXT_EMPTY", "没有可生成向量的文本")
@@ -161,6 +163,7 @@ def generate_chat_completion(
     messages: list[dict[str, str]],
     config: ChatProviderConfig,
 ) -> ChatCompletionResult:
+    # chat 层只返回模型正文，不在这里解析 JSON；业务层负责校验回答结构和 evidence map。
     try:
         # Chat 调用统一走 LiteLLM，API Key 只从后端配置读取，避免前端或业务层接触密钥。
         response = completion(

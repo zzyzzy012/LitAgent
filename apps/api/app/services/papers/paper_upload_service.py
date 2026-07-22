@@ -59,6 +59,12 @@ def get_paper(db: Session, paper_id: str) -> Paper:
 
 
 async def create_paper_from_upload(db: Session, upload_file: UploadFile) -> Paper:
+    """保存上传资料并写入资料元信息。
+
+    上传阶段只做文件类型、大小、路径和元信息校验，不在请求线程里解析 PDF；
+    PDF 后续会通过 ingest job 异步进入解析、切分和向量入库流程。
+    """
+
     original_filename = Path(upload_file.filename or "").name.strip()
     extension = _get_allowed_extension(original_filename)
     mime_type = upload_file.content_type or "application/octet-stream"
@@ -120,6 +126,7 @@ async def _store_upload_file(
     paper_id: str,
     extension: str,
 ) -> StoredUpload:
+    # 所有上传文件都落在配置的 upload_storage_dir 下，并以 paper_id 隔离，避免原始文件名影响本地路径。
     storage_root = Path(settings.upload_storage_dir).resolve()
     paper_dir = storage_root / paper_id
     stored_filename = f"original.{extension}"
@@ -136,6 +143,7 @@ async def _store_upload_file(
 
     try:
         with target_path.open("wb") as target_file:
+            # 分块写入可以边计算 sha256 边检查大小，避免把大文件一次性读入内存。
             while chunk := await upload_file.read(1024 * 1024):
                 size_bytes += len(chunk)
                 if size_bytes > max_size_bytes:

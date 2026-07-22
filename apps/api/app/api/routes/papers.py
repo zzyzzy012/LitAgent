@@ -54,6 +54,12 @@ async def upload_papers(
     files: list[UploadFile] = File(...),
     db: Session = Depends(get_db),
 ) -> PaperBatchUploadResponse:
+    """批量上传资料并创建必要的 ingest 任务。
+
+    单个失败会进入 failures，成功的 PDF 会立即创建 ingest 任务；
+    route 不解析文件内容，只负责把 UploadFile 交给 service 并统一返回成功/失败清单。
+    """
+
     papers: list[PaperResponse] = []
     failures: list[PaperUploadFailure] = []
 
@@ -88,6 +94,7 @@ async def upload_papers(
     return PaperBatchUploadResponse(papers=papers, failures=failures)
 
 
+# 资料列表需要同时返回最新 ingest job，前端才能展示解析、切分和向量入库的实时阶段。
 @router.get("", response_model=PaperListResponse)
 def get_papers(db: Session = Depends(get_db)) -> PaperListResponse:
     try:
@@ -131,6 +138,7 @@ def get_paper_detail(
         raise _database_unavailable_error("请确认 PostgreSQL 已启动并已执行 papers 表迁移") from error
 
 
+# 手动或上传后创建的 ingest job 都走同一套队列，避免页面直接调用解析、切分、embedding 多个接口。
 @router.post("/{paper_id}/ingest", response_model=PaperIngestJobResponse, status_code=status.HTTP_201_CREATED)
 def start_paper_ingest(
     paper_id: str,
@@ -171,6 +179,7 @@ def get_paper_ingest_jobs(
         raise _database_unavailable_error("请确认 PostgreSQL 已启动并已执行 ingest 表迁移") from error
 
 
+# 删除资料会触发文件、解析结果、分片和向量数据清理，实际安全边界在 delete_paper service 中校验。
 @router.delete("/{paper_id}", response_model=PaperDeleteResponse)
 def delete_paper_detail(
     paper_id: str,
@@ -188,6 +197,7 @@ def delete_paper_detail(
         raise _database_unavailable_error("请确认 PostgreSQL 已启动并已执行 papers 表迁移") from error
 
 
+# 手动解析接口保留用于调试和单步处理；正常上传后的完整流程由 ingest worker 串联执行。
 @router.post("/{paper_id}/parse", response_model=PaperParseResponse)
 def parse_paper_detail(
     paper_id: str,
@@ -205,6 +215,7 @@ def parse_paper_detail(
         raise _database_unavailable_error("请确认 PostgreSQL 已启动并已执行解析表迁移") from error
 
 
+# 解析结果只返回受限数量的 chunk 预览，避免一次接口把整篇 PDF 文本返回给前端。
 @router.get("/{paper_id}/parse-result", response_model=PaperParseResultResponse)
 def get_paper_parse_result(
     paper_id: str,
@@ -273,6 +284,7 @@ def get_paper_chunks(
         raise _database_unavailable_error("请确认 PostgreSQL 已启动并已执行解析表迁移") from error
 
 
+# 向量入库入口先解析模型配置，再调用 embedding service；route 不接触真实 API Key 和向量值。
 @router.post("/{paper_id}/embeddings", response_model=PaperEmbeddingBuildResponse)
 def build_embeddings(
     paper_id: str,

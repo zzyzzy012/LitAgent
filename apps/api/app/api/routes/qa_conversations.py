@@ -32,6 +32,7 @@ from app.services.search.search_service import WebSearchServiceError
 router = APIRouter(prefix="/qa-conversations", tags=["qa-conversations"])
 
 
+# 会话列表会顺手收口超时的 generating 消息，避免前端长期看到卡住的回答。
 @router.get("", response_model=QaConversationListResponse)
 def get_conversations(db: Session = Depends(get_db)) -> QaConversationListResponse:
     try:
@@ -103,6 +104,7 @@ def delete_conversation(
         raise _database_unavailable_error() from error
 
 
+# 创建消息是会话问答的主入口：route 只传递请求体，检索、搜索、模型调用和快照保存都在 service 中完成。
 @router.post("/{conversation_id}/messages", response_model=QaConversationMessageCreateResponse)
 def create_message(
     conversation_id: str,

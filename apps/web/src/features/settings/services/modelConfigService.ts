@@ -16,6 +16,7 @@ type ApiErrorPayload = {
   };
 };
 
+// 模型配置 service 统一封装设置页所有请求，组件不直接处理后端 snake_case 字段和错误结构。
 export async function listModelConfigs(): Promise<ModelConfig[]> {
   const response = await fetch(`${apiBaseUrl}/api/model-configs`);
 
@@ -52,6 +53,7 @@ export async function createModelConfig(request: ModelConfigCreateRequest): Prom
       display_name: request.displayName,
       model_name: request.modelName,
       base_url: request.baseUrl?.trim() ? request.baseUrl.trim() : null,
+      // API Key 只在保存时提交给本地后端；后端加密后存储，后续接口不会回显明文。
       api_key: request.apiKey?.trim() ? request.apiKey.trim() : null,
       api_key_env_name: request.apiKeyEnvName ?? "DATABASE_ENCRYPTED_API_KEY",
       embedding_dimension: request.embeddingDimension ?? null,
@@ -80,6 +82,7 @@ export async function updateModelConfig(configId: string, request: ModelConfigCr
       display_name: request.displayName,
       model_name: request.modelName,
       base_url: request.baseUrl?.trim() ? request.baseUrl.trim() : null,
+      // 留空表示沿用已有密钥，避免用户无法查看明文时被迫重复输入。
       api_key: request.apiKey?.trim() ? request.apiKey.trim() : null,
       api_key_env_name: request.apiKeyEnvName ?? "DATABASE_ENCRYPTED_API_KEY",
       embedding_dimension: request.embeddingDimension ?? null,
@@ -110,6 +113,7 @@ export async function setDefaultModelConfig(configId: string): Promise<ModelConf
   return mapModelConfig((await response.json()) as ModelConfigApiResponse);
 }
 
+// 后端只返回 has_api_key，不返回真实密钥；前端据此展示配置状态。
 function mapModelConfig(config: ModelConfigApiResponse): ModelConfig {
   return {
     id: config.id,
@@ -129,6 +133,7 @@ function mapModelConfig(config: ModelConfigApiResponse): ModelConfig {
   };
 }
 
+// provider catalog 用于驱动表单预设，不代表这些供应商都已经被当前用户配置了 API Key。
 function mapProviderCatalogItem(item: ProviderCatalogApiItem): ProviderCatalogItem {
   return {
     provider: item.provider,

@@ -1,3 +1,9 @@
+"""后端运行配置入口。
+
+这里集中读取本地 `.env`、上传目录、RAG 切分参数和各模型供应商密钥，
+业务层只通过 `settings` 访问配置，避免 API Key 或路径规则散落到 route/service 中。
+"""
+
 from functools import lru_cache
 import os
 
@@ -9,6 +15,12 @@ LOCAL_DEV_CORS_ORIGINS = [
 
 
 class Settings(BaseSettings):
+    """FastAPI 应用配置模型。
+
+    Pydantic 会把环境变量映射到这些字段；涉及外部模型、联网搜索和本地文件路径的
+    默认值都放在这里，方便本地部署时统一审计和调整。
+    """
+
     app_name: str = "litagent-api"
     api_host: str = "0.0.0.0"
     api_port: int = 8000
@@ -49,7 +61,6 @@ class Settings(BaseSettings):
     litagent_embedding_api_key: str | None = None
     brave_api_key: str | None = None
 
-    # 后端配置统一从根目录 .env 读取，避免 API Key 散落在业务代码或前端环境中。
     model_config = SettingsConfigDict(
         env_file="../../.env",
         env_file_encoding="utf-8",
@@ -58,9 +69,17 @@ class Settings(BaseSettings):
 
     @property
     def resolved_cors_origins(self) -> list[str]:
+        """合并显式配置和本地前端开发地址，避免开发环境跨域配置遗漏。"""
+
         return list(dict.fromkeys([*self.cors_origins, *LOCAL_DEV_CORS_ORIGINS]))
 
     def get_provider_api_key(self, provider: str) -> str | None:
+        """按供应商名称读取后端持有的 API Key。
+
+        该方法只从后端配置或环境变量取值，不接收前端传来的明文密钥；
+        provider 会先做归一化，兼容 `brave-search`、`openai-compatible` 等命名差异。
+        """
+
         normalized_provider = provider.strip().lower().replace("-", "_")
         configured_keys = {
             "gemini": self.gemini_api_key,
@@ -85,6 +104,8 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
+    """缓存 Settings 实例，避免每次依赖注入都重复解析环境变量。"""
+
     return Settings()
 
 

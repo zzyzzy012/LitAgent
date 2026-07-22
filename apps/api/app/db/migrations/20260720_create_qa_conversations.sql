@@ -1,3 +1,7 @@
+/*
+  qa_conversations 保存首页资料库问答的会话标题和排序时间。
+  消息与来源快照分表保存，避免每次加载侧栏都扫描大段回答内容。
+*/
 CREATE TABLE IF NOT EXISTS qa_conversations (
   id VARCHAR(36) PRIMARY KEY,
   title VARCHAR(200) NOT NULL,
@@ -7,6 +11,10 @@ CREATE TABLE IF NOT EXISTS qa_conversations (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+/*
+  qa_messages 保存用户问题和 AI 回答。
+  generating 状态用于先落库占位再调用模型，web_search_query 固定等于用户问题，避免发送完整草稿或 PDF 内容给搜索服务。
+*/
 CREATE TABLE IF NOT EXISTS qa_messages (
   id VARCHAR(36) PRIMARY KEY,
   conversation_id VARCHAR(36) NOT NULL REFERENCES qa_conversations(id) ON DELETE CASCADE,
@@ -26,6 +34,10 @@ CREATE TABLE IF NOT EXISTS qa_messages (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+/*
+  qa_message_sources 保存回答生成时使用的来源快照。
+  uploaded_paper 来源使用 paper/chunk/page 定位，web_search 来源使用 URL/rank 定位，历史会话无需重新检索也能复核。
+*/
 CREATE TABLE IF NOT EXISTS qa_message_sources (
   id VARCHAR(36) PRIMARY KEY,
   message_id VARCHAR(36) NOT NULL REFERENCES qa_messages(id) ON DELETE CASCADE,
@@ -48,6 +60,10 @@ CREATE TABLE IF NOT EXISTS qa_message_sources (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+/*
+  qa_message_evidence_items 绑定回答中的关键观点和来源 ID。
+  model_summary 只能表示模型归纳，不应当被前端展示成外部事实来源。
+*/
 CREATE TABLE IF NOT EXISTS qa_message_evidence_items (
   id VARCHAR(36) PRIMARY KEY,
   message_id VARCHAR(36) NOT NULL REFERENCES qa_messages(id) ON DELETE CASCADE,

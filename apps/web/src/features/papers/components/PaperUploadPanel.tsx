@@ -31,6 +31,10 @@ type PaperStatusInfo = {
   message?: string;
 };
 
+/**
+ * 资料库页面：负责上传文件、观察后端 ingest 队列状态、筛选资料，并提供分片预览和删除入口。
+ * PDF 解析、切分、向量入库都由后端任务完成，前端只展示状态和触发明确的用户操作。
+ */
 export function PaperUploadPanel() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [papers, setPapers] = useState<Paper[]>([]);
@@ -59,6 +63,7 @@ export function PaperUploadPanel() {
       return;
     }
 
+    // 有队列中或运行中的任务时轮询列表，让解析、切分、向量入库状态能在页面上持续更新。
     const timer = window.setInterval(() => {
       void refreshPapers({ showLoading: false });
     }, 3000);
@@ -121,6 +126,7 @@ export function PaperUploadPanel() {
   const allFailedPapers = papers.filter(canRetryPaper);
   const allVisibleSelected = selectablePapers.length > 0 && selectablePapers.every((paper) => selectedPaperIds.has(paper.id));
 
+  // 列表刷新用于页面加载、轮询和用户手动刷新；失败时只显示后端整理过的友好错误。
   async function refreshPapers(options: { showLoading: boolean } = { showLoading: true }) {
     if (options.showLoading) {
       setIsLoading(true);
@@ -138,6 +144,7 @@ export function PaperUploadPanel() {
     }
   }
 
+  // 上传使用 FormData 直接交给后端，后端负责保存文件、生成 storage_key，并把 PDF 加入处理队列。
   async function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
     const selectedFiles = Array.from(event.target.files ?? []);
     if (selectedFiles.length === 0) {
@@ -167,6 +174,7 @@ export function PaperUploadPanel() {
     }
   }
 
+  // 分片预览按资料懒加载，避免资料列表首次渲染时一次性拉取大量 chunk 文本。
   async function handleLoadChunks(paper: Paper) {
     setError(null);
 
@@ -190,6 +198,7 @@ export function PaperUploadPanel() {
     }
   }
 
+  // 只允许失败的 PDF 重新入队；非 PDF 当前只是归档资料，没有解析/向量入库重试流程。
   async function handleRetryPapers(papersToRetry: Paper[]) {
     const retryablePapers = papersToRetry.filter(canRetryPaper);
     if (retryablePapers.length === 0) {
@@ -209,6 +218,7 @@ export function PaperUploadPanel() {
     }
   }
 
+  // 删除资料会连带删除分片和向量数据，所以这里保留浏览器确认，并禁止删除正在处理的任务。
   async function handleDeletePapers(papersToDelete: Paper[]) {
     const deletablePapers = papersToDelete.filter((paper) => !isJobRunning(paper.latestIngestJob));
     if (deletablePapers.length === 0) {
@@ -494,6 +504,7 @@ type BulkActionBarProps = {
   selectedFailedCount: number;
 };
 
+// 批量操作栏只在选中资料或存在失败任务时出现，避免平时占用资料列表的阅读空间。
 function BulkActionBar({
   allFailedCount,
   onDeleteSelected,
@@ -541,6 +552,7 @@ type PaperTableRowProps = {
   paper: Paper;
 };
 
+// 单行资料展示把文件元信息、解析状态、分片入口和高风险删除操作集中在一起。
 function PaperTableRow({
   chunkResult,
   isDeleting,
@@ -645,6 +657,7 @@ function PaperTableRow({
   );
 }
 
+// 分片预览保留 chunk 顺序、页码和解析质量，让用户能判断后续问答引用是否可信。
 function ChunkResultPreview({ chunkResult }: { chunkResult: PaperChunkListResponse }) {
   return (
     <div className="space-y-3 rounded-lg border border-border bg-card p-3">
@@ -726,6 +739,10 @@ function canRetryPaper(paper: Paper): boolean {
   return isPdfPaper(paper) && paper.latestIngestJob?.status === "failed";
 }
 
+/**
+ * 将后端上传、解析和 ingest job 状态折叠成前端可读的资料状态。
+ * 这里不改变业务状态，只负责把队列阶段映射成用户能理解的标签。
+ */
 function getPaperStatusInfo(paper: Paper): PaperStatusInfo {
   const job = paper.latestIngestJob;
 

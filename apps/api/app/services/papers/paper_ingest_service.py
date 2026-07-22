@@ -47,6 +47,7 @@ def create_paper_ingest_job(
     paper_id: str,
     embedding_config_id: str | None = None,
 ) -> PaperIngestJob:
+    # 同一篇 PDF 同一时间只允许一个活跃任务，避免解析、切分和 embedding 并发写同一批数据。
     paper = _get_ingestable_paper(db=db, paper_id=paper_id)
     active_job = get_active_ingest_job(db=db, paper_id=paper.id)
     if active_job is not None:
@@ -74,6 +75,7 @@ def create_paper_ingest_job(
 
 
 def create_ingest_job_for_upload(db: Session, paper: Paper) -> PaperIngestJob | None:
+    # 非 PDF 当前只归档管理，不进入自动解析和向量入库队列。
     if paper.file_extension.lower() != "pdf":
         return None
 
@@ -122,6 +124,7 @@ def has_running_ingest_job(db: Session, paper_id: str) -> bool:
 
 
 def recover_stale_running_jobs(db: Session) -> int:
+    # worker 中断时 running 任务可能不会自动失败；这里把未超出重试次数的旧任务放回队列。
     stale_before = datetime.now(UTC) - timedelta(seconds=settings.ingest_job_running_timeout_seconds)
     stale_jobs = list(
         db.scalars(
@@ -149,6 +152,7 @@ def recover_stale_running_jobs(db: Session) -> int:
 
 
 def lock_next_queued_job(db: Session) -> PaperIngestJob | None:
+    # skip_locked 允许多个 worker 并发抢任务；拿到锁后立即标记 running，防止重复处理同一 PDF。
     job = db.scalar(
         select(PaperIngestJob)
         .where(
@@ -182,6 +186,7 @@ def run_ingest_job(db: Session, job_id: str) -> PaperIngestJob:
     job = _refresh_job(db=db, job_id=job_id)
 
     try:
+        # ingest 的顺序必须固定：先解析保留页码，再切分生成 chunk，最后用同一 embedding 配置入库。
         _mark_job_stage(db=db, job=job, stage=INGEST_STAGE_PARSING)
         parse_paper(db=db, paper_id=job.paper_id)
 
@@ -266,6 +271,7 @@ def _mark_job_stage(db: Session, job: PaperIngestJob, stage: str) -> None:
 
 
 def _mark_job_failed(db: Session, job_id: str, code: str, message: str) -> PaperIngestJob:
+    # 失败状态写入 job 本身，前端轮询列表时能看到具体阶段和友好错误。
     db.rollback()
     job = _refresh_job(db=db, job_id=job_id)
     job.status = INGEST_STATUS_FAILED

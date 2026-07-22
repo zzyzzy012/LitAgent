@@ -84,6 +84,12 @@ def answer_literature_question(
     chat_provider_config: ChatProviderConfig,
     web_search_config: WebSearchConfig | None = None,
 ) -> LiteratureAnswerResult:
+    """执行一次 RAG 问答生成。
+
+    主流程会先检索本地文献，再按需补充联网搜索，最后把来源结构交给 chat 模型生成 JSON；
+    没有来源时直接返回“不足以回答”，不调用模型凭空补全事实。
+    """
+
     normalized_question = question.strip()
     if not normalized_question:
         raise AnswerServiceError("RETRIEVAL_QUERY_EMPTY", "请输入需要回答的问题")
@@ -163,6 +169,7 @@ class ParsedAnswerPayload:
 
 
 def _build_paper_sources(chunks: list[RetrievedChunk]) -> list[AnswerSource]:
+    # 分数过低的 chunk 不进入 prompt，降低无关片段诱导模型生成错误结论的概率。
     reliable_chunks = [chunk for chunk in chunks if chunk.score >= MIN_RELIABLE_SCORE]
     return [
         AnswerSource(
@@ -193,6 +200,7 @@ def _search_optional_web_sources(
     question: str,
     config: WebSearchConfig | None,
 ) -> OptionalWebSearchResultSet | None:
+    # 联网搜索是显式开关；query 默认等于用户问题，避免把完整草稿或 PDF 内容发给搜索 API。
     if not config or not config.enabled:
         return None
 
@@ -256,6 +264,7 @@ def _build_messages(question: str, sources: list[AnswerSource]) -> list[dict[str
 
 
 def _parse_answer_payload(content: str) -> ParsedAnswerPayload:
+    # chat provider 必须返回 JSON，解析失败时不把原始模型输出当成可用答案。
     cleaned_content = content.strip()
     if cleaned_content.startswith("```"):
         cleaned_content = cleaned_content.strip("`").removeprefix("json").strip()
@@ -301,6 +310,7 @@ def _sanitize_evidence_map(
     evidence_map: list[EvidenceMapItem],
     valid_source_ids: set[str],
 ) -> list[EvidenceMapItem]:
+    # 清洗 evidence map 时剔除不存在的来源 ID，防止模型编造 P99、W99 之类的引用标记。
     sanitized_items: list[EvidenceMapItem] = []
     for item in evidence_map:
         valid_item_source_ids = [source_id for source_id in item.source_ids if source_id in valid_source_ids]
@@ -323,6 +333,7 @@ def _build_limitations(
     sources: list[AnswerSource],
     evidence_map: list[EvidenceMapItem],
 ) -> list[str]:
+    # limitations 把来源不足、低质量解析和联网搜索摘要风险显式带回前端，提醒用户复核。
     limitations = list(dict.fromkeys(payload_limitations))
     if not evidence_map:
         limitations.append("模型未返回可校验的 evidence map，请人工复核答案与来源。")
@@ -366,6 +377,7 @@ def _normalize_source_type(value: object) -> str:
 
 
 def _truncate_source_text(text: str) -> str:
+    # 进入 prompt 的每个来源都限制长度，避免把整段论文或过长网页摘要直接发送给外部模型。
     normalized_text = " ".join(text.split())
     if len(normalized_text) <= MAX_CONTEXT_CHARS_PER_SOURCE:
         return normalized_text

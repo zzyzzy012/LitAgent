@@ -82,6 +82,7 @@ class PaperChunkBuildResult:
 
 
 def build_rag_chunks_from_pages(pages: list[ChunkPage], sections: list[ChunkSection]) -> list[RagChunk]:
+    # 从页级文本构造 chunk 时先绑定章节和页码，后续回答来源才能追溯到原 PDF 位置。
     segments: list[ChunkSourceSegment] = []
     for page in pages:
         section_title = _section_for_page(sections=sections, page_number=page.page_number)
@@ -98,6 +99,7 @@ def build_rag_chunks_from_pages(pages: list[ChunkPage], sections: list[ChunkSect
 
 
 def build_rag_chunks(segments: list[ChunkSourceSegment]) -> list[RagChunk]:
+    # 先按段落清洗，再按目标长度合并，尽量减少把半句或跨章节内容塞进同一个 RAG chunk。
     paragraphs = _segments_to_paragraphs(segments)
     chunks = _chunk_text_by_paragraphs(
         paragraphs=paragraphs,
@@ -113,6 +115,7 @@ def build_rag_chunks(segments: list[ChunkSourceSegment]) -> list[RagChunk]:
 
 
 def rebuild_paper_chunks(db: Session, paper_id: str) -> PaperChunkBuildResult:
+    # 重新切分始终从原始 PDF 页级文本开始，避免基于旧 chunk 反复切分导致 overlap 叠加。
     paper = _get_parsed_paper(db=db, paper_id=paper_id)
 
     try:
@@ -167,6 +170,7 @@ def replace_paper_chunks(
     sections: list[PaperSection],
     chunks: list[RagChunk],
 ) -> list[PaperChunk]:
+    # chunk 行是 RAG 和引用追踪的核心数据，必须保留 paper、section、页码和解析质量。
     db.execute(delete(PaperChunk).where(PaperChunk.paper_id == paper.id))
 
     section_id_by_title = {section.title: section.id for section in sections}
@@ -190,6 +194,7 @@ def replace_paper_chunks(
 
 
 def assess_chunk_quality(text: str, page_start: int | None, page_end: int | None) -> str:
+    # 质量评估只判断文本是否足够长、是否有页码和明显乱码，用于提示人工复核风险。
     compact = re.sub(r"\s+", "", text)
     if len(compact) < settings.rag_chunk_min_chars:
         return "low"
@@ -251,6 +256,7 @@ def _chunk_text_by_paragraphs(
     max_chars: int,
     overlap_chars: int,
 ) -> list[RagChunk]:
+    # 切分以章节边界优先，其次才看长度；这样 evidence map 不会轻易把两个章节混为一个来源。
     chunks: list[RagChunk] = []
     current_parts: list[ChunkSourceSegment] = []
     current_section_title: str | None = None

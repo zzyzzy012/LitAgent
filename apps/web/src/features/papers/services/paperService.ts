@@ -31,6 +31,10 @@ type ApiErrorPayload = {
   };
 };
 
+/**
+ * 资料 service 是前端访问上传、解析、切分、ingest 任务的唯一入口。
+ * 这里统一转换字段命名，避免页面组件直接依赖后端 snake_case 响应。
+ */
 export async function listPapers(): Promise<Paper[]> {
   const response = await fetch(`${apiBaseUrl}/api/papers`, {
     cache: "no-store",
@@ -45,6 +49,7 @@ export async function listPapers(): Promise<Paper[]> {
   return payload.papers.map(mapPaper);
 }
 
+// 上传接口使用 multipart/form-data，文件内容不会进入前端 JSON，也不会在前端做解析。
 export async function uploadPapers(files: File[]): Promise<PaperBatchUploadResponse> {
   const formData = new FormData();
   files.forEach((file) => {
@@ -141,6 +146,7 @@ export async function getPaperChunks(paperId: string): Promise<PaperChunkListRes
   };
 }
 
+// 删除资料属于高风险用户操作；前端组件负责确认，这里只封装后端删除接口和返回结果转换。
 export async function deletePaper(paperId: string): Promise<PaperDeleteResponse> {
   const response = await fetch(`${apiBaseUrl}/api/papers/${paperId}`, {
     method: "DELETE",
@@ -158,6 +164,7 @@ export async function deletePaper(paperId: string): Promise<PaperDeleteResponse>
   };
 }
 
+// ingest 任务会串联解析、切分和向量入库；当前不指定 embedding_config_id 时由后端选择默认配置。
 export async function startPaperIngest(paperId: string): Promise<PaperIngestJob> {
   const response = await fetch(`${apiBaseUrl}/api/papers/${paperId}/ingest`, {
     method: "POST",
@@ -195,6 +202,7 @@ export async function listPaperIngestJobs(status?: string): Promise<PaperIngestJ
   };
 }
 
+// Paper 映射保留 storage_key、解析质量、分片数量和最新任务状态，页面状态展示都依赖这些字段。
 function mapPaper(paper: PaperApiResponse): Paper {
   return {
     id: paper.id,
@@ -223,6 +231,7 @@ function mapPaper(paper: PaperApiResponse): Paper {
   };
 }
 
+// ingest job 映射保留 stage、attempt 和错误字段，用于轮询过程中展示当前处理阶段和失败原因。
 function mapPaperIngestJob(job: PaperIngestJobApiResponse): PaperIngestJob {
   return {
     id: job.id,
@@ -253,6 +262,7 @@ function mapSection(section: PaperSectionApiResponse) {
   };
 }
 
+// chunk 映射必须保留页码、章节和解析质量，这是后续 RAG 来源追踪的最小前端信息。
 function mapChunkPreview(chunk: PaperChunkPreviewApiResponse) {
   return {
     id: chunk.id,

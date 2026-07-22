@@ -47,6 +47,7 @@ def query_relevant_chunks(
     top_k: int,
     provider_config: EmbeddingProviderConfig,
 ) -> RetrievalQueryResult:
+    # 检索时用同一 embedding provider/model/dimension 生成 query 向量，避免跨维度或跨模型相似度混算。
     normalized_query = query.strip()
     if not normalized_query:
         raise RetrievalServiceError("RETRIEVAL_QUERY_EMPTY", "请输入需要检索的问题")
@@ -68,6 +69,7 @@ def query_relevant_chunks(
         )
 
         if paper_ids:
+            # paper_ids 只限制资料范围，不会改变返回来源结构；前端仍能看到 chunk_id 和页码。
             statement = statement.where(PaperEmbedding.paper_id.in_(paper_ids))
 
         rows = db.execute(statement).all()

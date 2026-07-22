@@ -36,6 +36,7 @@ class QaConversationError(Exception):
 
 
 def list_qa_conversations(db: Session) -> list[QaConversationSummaryResponse]:
+    # 列表读取前先收口超时生成中的消息，让历史会话不会长期停留在“生成中”。
     _mark_stale_generating_messages_failed(db=db)
     conversations = db.scalars(
         select(QaConversation).order_by(QaConversation.updated_at.desc())
@@ -93,6 +94,12 @@ def create_qa_message(
     conversation_id: str,
     payload: CreateQaMessageRequest,
 ) -> tuple[QaConversationSummaryResponse, list[QaMessageResponse]]:
+    """创建一轮会话消息并执行 RAG 生成。
+
+    一次提问会先落库 user 消息和 generating assistant 占位，再执行 RAG 与模型调用；
+    这样即使请求中断，也能在下一次读取时把未完成回答标记为失败。
+    """
+
     conversation = _get_conversation(db=db, conversation_id=conversation_id)
     normalized_question = payload.question.strip()
     if not normalized_question:
@@ -180,6 +187,7 @@ def create_qa_message(
 
 
 def _complete_assistant_message(db: Session, message: QaMessage, answer_result: LiteratureAnswerResult) -> None:
+    # 完成回答时保存答案、检索元数据、来源快照和 evidence map，历史会话刷新后仍能复核当时依据。
     now = datetime.now(UTC)
     message.content = answer_result.answer
     message.status = "completed"
@@ -235,6 +243,7 @@ def _complete_assistant_message(db: Session, message: QaMessage, answer_result: 
 
 
 def _fail_assistant_message(db: Session, message: QaMessage, code: str, message_text: str) -> None:
+    # 失败消息保留错误码和友好错误，不保存半截模型输出，避免用户误以为是不完整但可引用的答案。
     now = datetime.now(UTC)
     message.content = ""
     message.status = "failed"
@@ -300,6 +309,7 @@ def _conversation_summary(db: Session, conversation: QaConversation) -> QaConver
 
 
 def _message_response(db: Session, message: QaMessage) -> QaMessageResponse:
+    # 响应消息时重新组装来源和 evidence map 快照，前端不需要再查多张表。
     sources = db.scalars(
         select(QaMessageSource)
         .where(QaMessageSource.message_id == message.id)

@@ -262,6 +262,7 @@ def list_provider_catalog() -> list[ProviderCatalogItemResponse]:
 
 
 def list_model_configs(db: Session, usage_type: str | None = None) -> list[ModelConfigResponse]:
+    # 设置页按用途展示配置，默认配置排在前面，方便用户确认当前生效的 provider。
     statement = select(ModelConfig).order_by(ModelConfig.usage_type, ModelConfig.is_default.desc(), ModelConfig.display_name)
     if usage_type:
         statement = statement.where(ModelConfig.usage_type == usage_type.strip().lower())
@@ -270,6 +271,7 @@ def list_model_configs(db: Session, usage_type: str | None = None) -> list[Model
 
 
 def create_model_config(db: Session, payload: ModelConfigCreateRequest) -> ModelConfigResponse:
+    # 创建配置时立即校验 embedding 维度，并把 API Key 加密后写入数据库。
     _validate_model_config_values(
         usage_type=payload.usage_type,
         embedding_dimension=payload.embedding_dimension,
@@ -300,6 +302,7 @@ def update_model_config(db: Session, config_id: str, payload: ModelConfigUpdateR
     config = _get_model_config(db, config_id)
     update_data = payload.model_dump(exclude_unset=True)
 
+    # PATCH 未传 api_key 或传空字符串都不会覆盖旧密钥，避免前端无法回显明文导致误清空。
     api_key = update_data.pop("api_key", None)
     for field_name, value in update_data.items():
         setattr(config, field_name, value)
@@ -331,6 +334,7 @@ def set_default_model_config(db: Session, config_id: str) -> ModelConfigResponse
 
 
 def resolve_embedding_provider_config(db: Session, config_id: str | None = None) -> EmbeddingProviderConfig:
+    # embedding 配置必须和 pgvector 字段维度一致；当前数据库固定 VECTOR(768)。
     config = _resolve_model_config(db=db, usage_type="embedding", config_id=config_id)
     if config.embedding_dimension != SUPPORTED_VECTOR_DIMENSION:
         raise ProviderConfigError("EMBEDDING_DIMENSION_UNSUPPORTED", "当前向量库只支持 768 维 embedding 配置")
@@ -365,6 +369,7 @@ def resolve_web_search_config(
     count: int = 5,
     timeout_seconds: int | None = None,
 ) -> ResolvedSearchConfig | None:
+    # 联网搜索只有显式开启时才解析 API Key 和配置，避免普通资料库问答误触第三方服务。
     if not enabled:
         return None
 
@@ -412,6 +417,7 @@ def _get_model_config(db: Session, config_id: str) -> ModelConfig:
 
 
 def _resolve_api_key(config: ModelConfig) -> str:
+    # Ollama 是本地 provider，可不保存真实密钥；其他 provider 必须从加密字段解密得到。
     if config.provider == "ollama":
         if not config.api_key_ciphertext:
             return "ollama"
@@ -451,6 +457,7 @@ def _validate_model_config_values(usage_type: str, embedding_dimension: int | No
 
 
 def _to_response(config: ModelConfig) -> ModelConfigResponse:
+    # 响应只暴露 has_api_key，不返回 api_key_ciphertext 或解密后的明文。
     return ModelConfigResponse(
         id=config.id,
         usage_type=config.usage_type,

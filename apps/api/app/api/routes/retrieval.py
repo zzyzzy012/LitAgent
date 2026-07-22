@@ -27,6 +27,7 @@ from app.services.search.search_service import WebSearchConfig, WebSearchService
 router = APIRouter(prefix="/retrieval", tags=["retrieval"])
 
 
+# 纯检索接口用于调试和资料库检索预览，返回结果必须包含 chunk、页码和 embedding 配置元数据。
 @router.post("/query", response_model=RetrievalQueryResponse)
 def query_retrieval(
     payload: RetrievalQueryRequest,
@@ -67,6 +68,7 @@ def query_retrieval(
         raise _database_unavailable_error() from error
 
 
+# 一次性问答接口不写入会话历史；它仍然走同一套 RAG、可选联网搜索和 evidence map 生成流程。
 @router.post("/answers", response_model=LiteratureAnswerResponse)
 def answer_literature(
     payload: LiteratureAnswerRequest,
@@ -121,6 +123,7 @@ def answer_literature(
         raise _database_unavailable_error() from error
 
 
+# 联网搜索配置从请求体解析为 service 对象；禁用时返回 None，避免误触发第三方搜索。
 def _web_search_config_from_payload(db: Session, payload: LiteratureAnswerRequest) -> WebSearchConfig | None:
     if payload.web_search_config is None:
         return None

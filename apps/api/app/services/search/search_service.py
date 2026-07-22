@@ -45,6 +45,7 @@ class WebSearchResultSet:
 
 
 def search_web_sources(query: str, config: WebSearchConfig) -> WebSearchResultSet:
+    # 第一版只允许 Brave Search，避免 provider 预设已出现但后端 adapter 未实现时误发请求。
     normalized_provider = config.provider.strip().lower()
     if normalized_provider != SUPPORTED_SEARCH_PROVIDER:
         raise WebSearchServiceError("WEB_SEARCH_PROVIDER_UNSUPPORTED", "第一版联网搜索仅支持 Brave Search")
@@ -84,6 +85,7 @@ def _resolve_search_api_key(request_api_key: str | None) -> str:
 
 
 def _request_brave_search(query: str, api_key: str, count: int, timeout_seconds: int) -> dict:
+    # 搜索请求只包含 query 和数量，不携带上传 PDF、草稿正文或本地路径。
     url = f"{BRAVE_WEB_SEARCH_URL}?{urlencode({'q': query, 'count': count})}"
     request = Request(
         url=url,
@@ -116,6 +118,7 @@ def _request_brave_search(query: str, api_key: str, count: int, timeout_seconds:
 
 
 def _parse_brave_results(payload: dict) -> list[WebSearchResult]:
+    # 只保留回答复核需要的标题、URL、来源名、摘要、访问时间和排序，不保存完整原始响应。
     web_payload = payload.get("web")
     raw_results = web_payload.get("results") if isinstance(web_payload, dict) else []
     if not isinstance(raw_results, list):
