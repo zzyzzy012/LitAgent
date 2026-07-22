@@ -101,7 +101,8 @@ def answer_literature_question(
 
     paper_sources = _build_paper_sources(retrieval_result.results)
     web_search_results = _search_optional_web_sources(normalized_question, web_search_config)
-    web_sources = _build_web_sources(web_search_results.results)
+    # 联网搜索是可选能力；关闭时不能访问空结果对象，否则资料库问答会在进入 chat 前失败。
+    web_sources = _build_web_sources(web_search_results.results if web_search_results else [])
     sources = [*paper_sources, *web_sources]
     retrieval_metadata = AnswerRetrievalMetadata(
         embedding_model=retrieval_result.embedding_model,

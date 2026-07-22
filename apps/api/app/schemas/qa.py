@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.schemas.search import WebSearchConfigRequest
 
@@ -14,6 +14,13 @@ class LiteratureAnswerRequest(BaseModel):
     embedding_config_id: str | None = Field(default=None, max_length=36)
     chat_config_id: str | None = Field(default=None, max_length=36)
     web_search_config: WebSearchConfigRequest | None = None
+
+    @field_validator("question", mode="before")
+    @classmethod
+    def strip_question(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip()
+        return value
 
 
 class AnswerSourceResponse(BaseModel):

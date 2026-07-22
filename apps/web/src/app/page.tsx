@@ -36,9 +36,11 @@ export default async function HomePage() {
         <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <Badge variant="muted">Workspace</Badge>
-            <h1 className="mt-4 text-3xl font-semibold tracking-normal text-foreground sm:text-5xl">向资料库提问</h1>
+            <h1 className="mt-4 text-3xl font-semibold tracking-normal text-foreground sm:text-4xl">
+              资料库问答会话
+            </h1>
             <p className="mt-3 max-w-3xl text-sm leading-7 text-muted-foreground">
-              上传到资料库的 PDF 会被解析、切分并写入向量库。首页只负责提问和查看可追溯回答，资料管理请进入资料库。
+              围绕全局资料库连续提问，系统会保存当前会话与历史会话。开启联网搜索时，搜索词固定等于你的问题。
             </p>
           </div>
           <Button asChild variant="outline">
